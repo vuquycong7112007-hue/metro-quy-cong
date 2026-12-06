@@ -215,6 +215,26 @@ const UNIVERSITIES = [
 // HELPER COMPONENTS
 // ============================================================================
 
+const DAY_TICKET_MS = 24 * 60 * 60 * 1000;
+const MONTH_TICKET_MS = 30 * 24 * 60 * 60 * 1000;
+// Vé ngày: không giới hạn lượt trong 24 giờ. Vé tháng: không giới hạn lượt trong 30 ngày liên tiếp.
+const isUnlimitedTicket = (o) => Boolean(o) && (o.ticketType === 'Vé ngày' || o.ticketType === 'Vé tháng');
+const getTicketExpiryTs = (o) => {
+  if (!isUnlimitedTicket(o)) return null;
+  if (o.expiresTimestamp) return o.expiresTimestamp;
+  return (o.createdTimestamp || 0) + (o.ticketType === 'Vé ngày' ? DAY_TICKET_MS : MONTH_TICKET_MS);
+};
+const isTicketExpired = (o, now) => {
+  const ts = getTicketExpiryTs(o);
+  return ts !== null && now > ts;
+};
+const formatExpiry = (ts) => {
+  const d = new Date(ts);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(d.getHours())}:${pad(d.getMinutes())} ${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+};
+
+
 /**
  * Deterministic SVG QR Code visualizer based on ticket ID string
  */
@@ -264,6 +284,47 @@ function TicketQRCode({ code, size = 140 }) {
         ) : null
       )}
     </svg>
+  );
+}
+
+// Mã QR thanh toán demo: quét bằng điện thoại sẽ hiện dòng chữ giải thích (không có tiền thật).
+const DEMO_PAY_QR = ["111111101111001000101000111110100000101111111", "100000100010011101010001100000001101001000001", "101110100001101010011011000101001101001011101", "101110101001111010000110010011010001101011101", "101110101100110101001111111001110111101011101", "100000101110001101011000101010000100001000001", "111111101010101010101010101010101010101111111", "000000001101100011101000100111001100000000000", "100010111011010111011111101100111101111111001", "111001010100010100111101101001110001111111011", "011111100100100010010011000101111101001000110", "011100001100101101000010011111001111000101010", "011000110011110001101110100111111100001100000", "100111000000111100111110001011110001101010110", "000110111011010100001100001000111101011001100", "100001001010011010100000001001000010101110010", "001001101000100110100001010100101001101101110", "111011011001101100000110011000110101101001001", "101011100101111011000001001111111110000010010", "100100000010011000010011011100101110010100000", "011011111110100101101111110101111010111110001", "001110001001111101001000100001111101100011111", "010010101100001101011010100111111100101010010", "110010001000110010011000111111101111100010010", "100011111010110000111111110100111000111111100", "011010001001011111101001001001111101000101011", "011111101100000101100100000010110111000111110", "100010001000110111011000011111001110001011010", "101011101111110001001100110000101000111000000", "110000000101010101110000101001101101011101100", "010001110000010101110011001110100100010100010", "111100001010110011011110111000100100110111010", "111011101010000111101100000101101000110010001", "011011000100000001100111011000100100101100101", "000010110010000111000111101011111111100000110", "011110001010011101010010000000101111101000000", "100110110001101001011111101101001110111110011", "000000001010011111111000111000101101100011111", "111111101011010001101010110111110101101011010", "100000100100100110011000101010010111100010010", "101110101110111000111111111100101110111111101", "101110100000000011111001011001101101001100110", "101110100001011001101010101110100110010011010", "100000100110010010100111110111001111110110000", "111111101011100111001100100000101011011000101"];
+
+function DemoPayQr({ size = 170 }) {
+  const n = DEMO_PAY_QR.length;
+  const q = 3; // viền trắng quanh mã
+  const d = DEMO_PAY_QR.map((row, y) =>
+    [...row.matchAll(/1+/g)].map((m) => `M${m.index + q},${y + q}h${m[0].length}v1h-${m[0].length}z`).join('')
+  ).join('');
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox={`0 0 ${n + 2 * q} ${n + 2 * q}`}
+      shapeRendering="crispEdges"
+      className="bg-white rounded-xl border border-slate-200 shadow-sm"
+    >
+      <path d={d} fill="#0f172a" />
+    </svg>
+  );
+}
+
+/**
+ * Khung mã QR thanh toán (mô phỏng): khách xem mã, rồi bấm xác nhận mới được xuất vé / thêm chuyến.
+ */
+function PaymentQrBox({ code, amount, method }) {
+  return (
+    <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 flex flex-col items-center text-center gap-2">
+      <DemoPayQr size={170} />
+      <p className="text-xs text-slate-500">Quét mã QR để thanh toán (mã demo, quét bằng điện thoại sẽ hiện nội dung giải thích)</p>
+      <p className="text-xl font-extrabold text-blue-700">{amount.toLocaleString('vi-VN')}đ</p>
+      <p className="text-[11px] text-slate-500">
+        Hình thức: <b>{method}</b> • Nội dung: <b>{code}</b>
+      </p>
+      <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">
+        Bản mô phỏng, không trừ tiền thật. Bấm "Xác nhận đã thanh toán" để hoàn tất.
+      </p>
+    </div>
   );
 }
 
@@ -529,6 +590,7 @@ export default function App({ mode = 'customer' }) {
   const [generatedTicket, setGeneratedTicket] = useState(null);
   const [inspectedTicket, setInspectedTicket] = useState(null);
   const [addTripTicket, setAddTripTicket] = useState(null);
+  const [paymentPending, setPaymentPending] = useState(null); // đơn đang chờ khách xác nhận thanh toán
   const [nowTick, setNowTick] = useState(Date.now());
 
   // --- Admin Station, Promo & Fare State ---
@@ -794,6 +856,8 @@ export default function App({ mode = 'customer' }) {
           throw new Error('Tài khoản quản trị vui lòng đăng nhập tại trang Admin (đường dẫn /admin).');
         }
         await refreshRemote(prof);
+        setDbError('');
+        setDbReady(true);
         setCurrentUser(prof);
         showToast(`Chào mừng ${prof.name} đến với Metro Quý Công!`);
       } catch (err) {
@@ -845,6 +909,8 @@ export default function App({ mode = 'customer' }) {
         }
         const prof = await fetchProfile(sb, res.user.id);
         await refreshRemote(prof);
+        setDbError('');
+        setDbReady(true);
         setCurrentUser(prof);
         showToast('Đăng ký tài khoản Metro Quý Công thành công!');
       } catch (err) {
@@ -882,6 +948,8 @@ export default function App({ mode = 'customer' }) {
   };
 
   const handleLogout = () => {
+    setPaymentPending(null);
+    setAddTripTicket(null);
     if (REMOTE && sbRef.current) {
       writeChainRef.current.finally(async () => {
         await sbRef.current.auth.signOut();
@@ -1020,8 +1088,25 @@ export default function App({ mode = 'customer' }) {
       status: `Đã thanh toán • Hoàn tiền trong ${getRefundWindowLabel(ticketType)}`
     };
 
-    setOrders((prev) => [newOrder, ...prev]);
-    setGeneratedTicket(newOrder);
+    setPaymentPending(newOrder); // hiện mã QR thanh toán; vé chỉ được xuất sau khi khách bấm xác nhận
+  };
+
+  const handleConfirmPayment = () => {
+    if (!paymentPending) return;
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const paidOrder = {
+      ...paymentPending,
+      // thời hạn hoàn tiền tính từ lúc xác nhận thanh toán
+      createdAt: `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`,
+      createdTimestamp: d.getTime()
+    };
+    if (isUnlimitedTicket(paidOrder)) {
+      paidOrder.expiresTimestamp = d.getTime() + (paidOrder.ticketType === 'Vé ngày' ? DAY_TICKET_MS : MONTH_TICKET_MS);
+    }
+    setOrders((prev) => [paidOrder, ...prev]);
+    setGeneratedTicket(paidOrder);
+    setPaymentPending(null);
     setAgreeNoRefund(false);
     showToast('Thanh toán thành công! Vé QR Metro Quý Công đã sẵn sàng.');
   };
@@ -1045,6 +1130,7 @@ export default function App({ mode = 'customer' }) {
   const getRefundRemainingMs = (order) => {
     if (!order || order.isRefunded) return 0;
     if (order.usageStatus !== 'Còn hiệu lực') return 0;
+    if ((order.scanCount || 0) > 0) return 0; // đã quét qua cổng thì không hoàn tiền
     const tripsLeft = order.remainingTrips ?? order.quantity;
     if (tripsLeft < order.quantity) return 0; // Đã quét ít nhất 1 lượt
     const createdTs = order.createdTimestamp || 0;
@@ -1102,6 +1188,7 @@ export default function App({ mode = 'customer' }) {
         return {
           ...order,
           quantity: (order.quantity || 1) + 1,
+          addedTrips: (order.addedTrips || 0) + 1,
           remainingTrips: nextTrips,
           totalPrice: order.totalPrice + extraPrice,
           usageStatus: 'Còn hiệu lực'
@@ -1120,6 +1207,15 @@ export default function App({ mode = 'customer' }) {
           showToast('Vé đã hoàn tiền, không thể quét QR qua cổng!', 'error');
           return order;
         }
+        if (isUnlimitedTicket(order)) {
+          const expiry = getTicketExpiryTs(order);
+          if (Date.now() > expiry) {
+            showToast(`Vé ${order.ticketType.toLowerCase()} đã hết hạn lúc ${formatExpiry(expiry)}!`, 'error');
+            return order;
+          }
+          showToast(`Đã quét QR vé ${order.id} qua cổng! ${order.ticketType} không giới hạn lượt, có hiệu lực đến ${formatExpiry(expiry)}.`);
+          return { ...order, scanCount: (order.scanCount || 0) + 1 };
+        }
         const currentTrips = order.remainingTrips ?? order.quantity ?? 1;
         if (currentTrips <= 0 || order.usageStatus === 'Đã sử dụng') {
           showToast('Vé đã hết lượt sử dụng! Hãy bấm "+ Thêm chuyến" để đi tiếp.', 'error');
@@ -1135,6 +1231,7 @@ export default function App({ mode = 'customer' }) {
         return {
           ...order,
           remainingTrips: nextTrips,
+          scanCount: (order.scanCount || 0) + 1,
           usageStatus: nextUsage
         };
       })
@@ -1155,7 +1252,11 @@ export default function App({ mode = 'customer' }) {
 
   const isStationInUse = (name) =>
     orders.some(
-      (o) => !o.isRefunded && (o.remainingTrips ?? o.quantity) > 0 && (o.fromStation === name || o.toStation === name)
+      (o) =>
+        !o.isRefunded &&
+        (o.remainingTrips ?? o.quantity) > 0 &&
+        !isTicketExpired(o, Date.now()) &&
+        (o.fromStation === name || o.toStation === name)
     );
 
   const handleSaveStation = (e) => {
@@ -1744,10 +1845,66 @@ export default function App({ mode = 'customer' }) {
         </div>
       )}
 
+      {/* Payment QR Modal (đặt vé mới) */}
+      {paymentPending && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg">
+                Thanh toán • {paymentPending.id}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPaymentPending(null)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="space-y-1">
+              <h3 className="text-base font-extrabold text-slate-900">Quét mã QR để thanh toán</h3>
+              <p className="text-xs text-slate-600">
+                <span className="font-bold text-slate-900">
+                  {paymentPending.fromStation} → {paymentPending.toStation}
+                </span>
+                {' • '}
+                {paymentPending.ticketType} (x{paymentPending.quantity})
+              </p>
+              {paymentPending.promoCode && (
+                <p className="text-xs text-emerald-700 font-semibold">
+                  Mã {paymentPending.promoCode} (-{paymentPending.promoDiscount?.toLocaleString('vi-VN')}đ)
+                </p>
+              )}
+            </div>
+            <PaymentQrBox
+              code={paymentPending.id}
+              amount={paymentPending.totalPrice}
+              method={paymentPending.paymentMethod}
+            />
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setPaymentPending(null)}
+                className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmPayment}
+                className="py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow"
+              >
+                Xác nhận đã thanh toán
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Add Extra Trip Confirmation Modal */}
       {addTripTicket && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <span className="text-xs font-extrabold uppercase tracking-wider text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg">
                 Thêm chuyến • {addTripTicket.id}
@@ -1778,6 +1935,14 @@ export default function App({ mode = 'customer' }) {
                 </div>
               </div>
             </div>
+            <PaymentQrBox
+              code={`${addTripTicket.id}-T${(addTripTicket.addedTrips || 0) + 1}`}
+              amount={getExtraTripPrice(addTripTicket)}
+              method={addTripTicket.paymentMethod || 'QR Banking'}
+            />
+            <p className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5">
+              Chuyến mua thêm được hoàn tiền cùng vé nếu còn trong thời hạn hoàn tiền và vé chưa quét qua cổng.
+            </p>
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
@@ -1791,7 +1956,7 @@ export default function App({ mode = 'customer' }) {
                 onClick={() => handleConfirmAddTrip(addTripTicket.id)}
                 className="py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow"
               >
-                Xác nhận (+{getExtraTripPrice(addTripTicket).toLocaleString('vi-VN')}đ)
+                Xác nhận đã thanh toán
               </button>
             </div>
           </div>
@@ -2521,6 +2686,7 @@ export default function App({ mode = 'customer' }) {
                     const extraPrice = getExtraTripPrice(ticket);
                     const refundMs = getRefundRemainingMs(ticket);
                     const canRefund = !isRefunded && !isScanned && refundMs > 0;
+                    const expired = isTicketExpired(ticket, nowTick);
 
                     return (
                       <div
@@ -2531,18 +2697,18 @@ export default function App({ mode = 'customer' }) {
                           <div>
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="text-[11px] font-bold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg">
-                                {ticket.ticketType} • Còn {tripsLeft} chuyến
+                                {ticket.ticketType} • {isUnlimitedTicket(ticket) ? 'Không giới hạn lượt' : `Còn ${tripsLeft} chuyến`}
                               </span>
                               <span
                                 className={`text-[11px] font-bold px-2.5 py-1 rounded-lg ${
                                   ticket.isRefunded
                                     ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                                    : currentUsage === 'Còn hiệu lực'
+                                    : currentUsage === 'Còn hiệu lực' && !expired
                                     ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                                     : 'bg-slate-100 text-slate-600 border border-slate-200'
                                 }`}
                               >
-                                {currentUsage}
+                                {expired && currentUsage === 'Còn hiệu lực' ? 'Đã hết hạn' : currentUsage}
                               </span>
                             </div>
                             <h3 className="text-sm font-extrabold text-slate-900 mt-2.5 flex items-center gap-1.5 flex-wrap">
@@ -2553,6 +2719,12 @@ export default function App({ mode = 'customer' }) {
                             <p className="text-xs text-slate-500 mt-1">
                               Mã vé: <span className="font-bold text-slate-700">{ticket.id}</span>
                             </p>
+                            {isUnlimitedTicket(ticket) && (
+                              <p className="text-xs text-slate-500 mt-0.5">
+                                {expired ? 'Hết hạn lúc ' : 'Có hiệu lực đến '}
+                                <span className="font-bold text-slate-700">{formatExpiry(getTicketExpiryTs(ticket))}</span>
+                              </p>
+                            )}
                             {ticket.isStudent && (
                               <p className="text-[11px] font-bold text-indigo-700 mt-1">
                                 🎓 {ticket.studentUniversity} • {ticket.studentIdCode}
@@ -2593,7 +2765,7 @@ export default function App({ mode = 'customer' }) {
                               </span>
                             ) : (
                               <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-500 text-[11px] font-bold border border-slate-200">
-                                {isScanned ? 'Không thể hoàn tiền' : 'Hết hạn hoàn tiền'}
+                                {isScanned || (ticket.scanCount || 0) > 0 ? 'Không thể hoàn tiền' : 'Hết hạn hoàn tiền'}
                               </span>
                             )}
                           </div>
@@ -2624,13 +2796,15 @@ export default function App({ mode = 'customer' }) {
 
                           {!ticket.isRefunded && (
                             <div className="flex gap-2">
-                              <button
-                                type="button"
-                                onClick={() => setAddTripTicket(ticket)}
-                                className="flex-1 py-2 px-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold transition-all"
-                              >
-                                + Thêm chuyến (+{extraPrice.toLocaleString('vi-VN')}đ)
-                              </button>
+                              {!isUnlimitedTicket(ticket) && (
+                                <button
+                                  type="button"
+                                  onClick={() => setAddTripTicket(ticket)}
+                                  className="flex-1 py-2 px-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold transition-all"
+                                >
+                                  + Thêm chuyến (+{extraPrice.toLocaleString('vi-VN')}đ)
+                                </button>
+                              )}
                               {canRefund && (
                                 <button
                                   type="button"
@@ -3159,7 +3333,10 @@ export default function App({ mode = 'customer' }) {
                             }`}
                           >
                             {order.usageStatus || 'Còn hiệu lực'}
-                            {!order.isRefunded && ` • còn ${order.remainingTrips ?? order.quantity} chuyến`}
+                            {!order.isRefunded &&
+                              (isUnlimitedTicket(order)
+                                ? ' • không giới hạn lượt'
+                                : ` • còn ${order.remainingTrips ?? order.quantity} chuyến`)}
                           </span>
                         </td>
                         <td className="py-3.5 px-4 whitespace-nowrap">
