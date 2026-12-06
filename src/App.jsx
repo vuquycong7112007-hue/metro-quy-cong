@@ -28,6 +28,7 @@ import {
   Tag,
   Bell
 } from 'lucide-react';
+import { REMOTE, getClient, loadAll, snapshotOf, pushChanges, seedIfEmpty, signIn, signUp, fetchProfile } from './db.js';
 
 // ============================================================================
 // INITIAL DATA & CONSTANTS - METRO QUÝ CÔNG
@@ -36,6 +37,8 @@ import {
 const STORAGE_KEY = 'metro_quy_cong_state_v2';
 // Mỗi trang (khách / admin) có phiên đăng nhập riêng, nhưng dùng chung dữ liệu hệ thống
 const SESSION_KEY = (mode) => `metro_quy_cong_session_${mode}`;
+
+const DEMO_CUSTOMER_UUID = '00000000-0000-0000-0000-0000000000c1';
 
 const DEMO_ACCOUNTS = [
   {
@@ -271,6 +274,7 @@ function TicketQRCode({ code, size = 140 }) {
 export default function App({ mode = 'customer' }) {
   const isAdminSite = mode === 'admin';
   const savedPersistedState = useMemo(() => {
+    if (REMOTE) return null; // dữ liệu lấy từ Supabase, không dùng localStorage
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       return raw ? JSON.parse(raw) : null;
@@ -283,6 +287,7 @@ export default function App({ mode = 'customer' }) {
 
   // --- Auth State ---
   const [users, setUsers] = useState(() => {
+    if (REMOTE) return [];
     if (savedPersistedState?.users?.length) return savedPersistedState.users;
     try {
       const legacy = localStorage.getItem('metro_users');
@@ -293,6 +298,7 @@ export default function App({ mode = 'customer' }) {
   });
 
   const [currentUser, setCurrentUser] = useState(() => {
+    if (REMOTE) return null; // chế độ Supabase: phiên do Supabase Auth quản lý
     try {
       const raw = localStorage.getItem(SESSION_KEY(mode));
       const u = raw ? JSON.parse(raw) : null;
@@ -324,6 +330,7 @@ export default function App({ mode = 'customer' }) {
       : 2000
   );
   const [orders, setOrders] = useState(() => {
+    if (REMOTE) return [];
     if (savedPersistedState?.orders?.length) return savedPersistedState.orders;
     try {
       const legacy = localStorage.getItem('metro_orders');
@@ -388,6 +395,7 @@ export default function App({ mode = 'customer' }) {
 
   // Persist unified Metro Quý Công state in localStorage
   useEffect(() => {
+    if (REMOTE) return;
     try {
       const payload = {
         users,
@@ -407,6 +415,7 @@ export default function App({ mode = 'customer' }) {
 
   // Lưu phiên đăng nhập riêng cho từng trang
   useEffect(() => {
+    if (REMOTE) return;
     try {
       if (currentUser) localStorage.setItem(SESSION_KEY(mode), JSON.stringify(currentUser));
       else localStorage.removeItem(SESSION_KEY(mode));
@@ -417,6 +426,7 @@ export default function App({ mode = 'customer' }) {
 
   // Đồng bộ dữ liệu giữa trang khách và trang admin khi mở ở 2 tab
   useEffect(() => {
+    if (REMOTE) return undefined;
     const onStorage = (e) => {
       if (e.key !== STORAGE_KEY || !e.newValue || e.newValue === lastSerializedRef.current) return;
       try {
@@ -436,6 +446,137 @@ export default function App({ mode = 'customer' }) {
     return () => window.removeEventListener('storage', onStorage);
   }, []);
   // Hai website tách riêng: trang khách chỉ có giao diện khách, trang admin chỉ có giao diện admin
+
+  // ==========================================================================
+  // BACKEND SUPABASE (chỉ chạy khi có VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY)
+  // ==========================================================================
+  const sbRef = useRef(null);
+  const snapRef = useRef(null);
+  const writeChainRef = useRef(Promise.resolve());
+  const writingRef = useRef(0);
+  const userRef = useRef(null);
+  const [dbReady, setDbReady] = useState(!REMOTE);
+  const [dbError, setDbError] = useState('');
+  userRef.current = currentUser;
+
+  const applyRemote = (d) => {
+    setStations(d.stations.length ? d.stations : []);
+    setPromoCodes(d.promoCodes);
+    setOrders(d.orders);
+    setSavedPromos(d.savedPromos);
+    if (typeof d.baseFarePerStation === 'number') {
+      setBaseFarePerStation(d.baseFarePerStation);
+      setFareInput(String(d.baseFarePerStation));
+    }
+    snapRef.current = snapshotOf({
+      stations: d.stations,
+      promoCodes: d.promoCodes,
+      orders: d.orders,
+      savedPromos: d.savedPromos,
+      baseFarePerStation: typeof d.baseFarePerStation === 'number' ? d.baseFarePerStation : baseFarePerStation
+    });
+  };
+
+  const refreshRemote = async (user) => {
+    const sb = sbRef.current;
+    let d = await loadAll(sb, user);
+    if (user?.role === 'admin' && d.stations.length === 0) {
+      // Lần đầu: admin gieo dữ liệu mẫu (ga, mã giảm giá, đơn hàng mẫu)
+      await seedIfEmpty(sb, {
+        stations: INITIAL_STATIONS,
+        promoCodes: INITIAL_PROMO_CODES,
+        baseFarePerStation: 2000,
+        orders: INITIAL_ORDERS.map((o) =>
+          o.userId === 'u-mqc-cust-1' ? { ...o, userId: DEMO_CUSTOMER_UUID } : o
+        )
+      });
+      d = await loadAll(sb, user);
+    }
+    applyRemote(d);
+  };
+
+  // Khởi động: khôi phục phiên (nếu có) và tải dữ liệu
+  useEffect(() => {
+    if (!REMOTE) return undefined;
+    let alive = true;
+    (async () => {
+      try {
+        sbRef.current = getClient(mode);
+        const { data } = await sbRef.current.auth.getSession();
+        let user = null;
+        if (data.session) {
+          const prof = await fetchProfile(sbRef.current, data.session.user.id);
+          if (prof && (prof.role === 'admin') === isAdminSite) user = prof;
+          else await sbRef.current.auth.signOut();
+        }
+        if (!alive) return;
+        setCurrentUser(user);
+        await refreshRemote(user);
+        if (alive) setDbReady(true);
+      } catch (err) {
+        if (alive) setDbError(err.message);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Mỗi khi dữ liệu trong giao diện đổi, đẩy phần thay đổi lên server
+  useEffect(() => {
+    if (!REMOTE || !dbReady || !snapRef.current) return;
+    const next = { stations, promoCodes, orders, savedPromos, baseFarePerStation };
+    const prev = snapRef.current;
+    snapRef.current = snapshotOf(next);
+    writingRef.current += 1;
+    writeChainRef.current = writeChainRef.current
+      .then(() => pushChanges(sbRef.current, userRef.current, prev, next))
+      .catch(async (err) => {
+        setDbError(`Không lưu được lên máy chủ: ${err.message}`);
+        try {
+          await refreshRemote(userRef.current); // trả giao diện về đúng dữ liệu trên server
+        } catch {
+          // ignore
+        }
+      })
+      .finally(() => {
+        writingRef.current -= 1;
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stations, promoCodes, orders, savedPromos, baseFarePerStation, dbReady]);
+
+  // Cập nhật định kỳ để máy khác thấy thay đổi (khách đặt vé, admin sửa giá, ...)
+  useEffect(() => {
+    if (!REMOTE || !dbReady) return undefined;
+    const timer = setInterval(async () => {
+      if (writingRef.current > 0 || document.hidden) return;
+      try {
+        const d = await loadAll(sbRef.current, userRef.current);
+        if (writingRef.current > 0) return;
+        const incoming = snapshotOf({
+          stations: d.stations,
+          promoCodes: d.promoCodes,
+          orders: d.orders,
+          savedPromos: d.savedPromos,
+          baseFarePerStation: d.baseFarePerStation ?? snapRef.current.baseFarePerStation
+        });
+        const cur = snapRef.current;
+        const same =
+          JSON.stringify([...incoming.stations]) === JSON.stringify([...cur.stations]) &&
+          JSON.stringify([...incoming.promoCodes]) === JSON.stringify([...cur.promoCodes]) &&
+          JSON.stringify([...incoming.orders]) === JSON.stringify([...cur.orders]) &&
+          JSON.stringify([...incoming.savedPromos]) === JSON.stringify([...cur.savedPromos]) &&
+          incoming.baseFarePerStation === cur.baseFarePerStation;
+        if (!same) applyRemote(d);
+      } catch {
+        // mạng chập chờn: bỏ qua, lần sau thử lại
+      }
+    }, 8000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dbReady]);
+
   const portal = mode;
 
   // Nếu ga đang chọn bị đổi tên / xóa / chuyển sang bảo trì thì tự chọn ga hoạt động khác
@@ -476,9 +617,31 @@ export default function App({ mode = 'customer' }) {
   };
 
   // --- Auth Handlers ---
-  const handleLogin = (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
     setAuthError('');
+    if (REMOTE) {
+      try {
+        const sb = sbRef.current || getClient(mode);
+        const authUser = await signIn(sb, loginEmail.trim(), loginPassword);
+        const prof = await fetchProfile(sb, authUser.id);
+        if (!prof) throw new Error('Tài khoản chưa có hồ sơ trong hệ thống.');
+        if (isAdminSite && prof.role !== 'admin') {
+          await sb.auth.signOut();
+          throw new Error('Đây là cổng dành cho quản trị viên. Tài khoản khách hàng vui lòng đăng nhập tại trang chủ.');
+        }
+        if (!isAdminSite && prof.role === 'admin') {
+          await sb.auth.signOut();
+          throw new Error('Tài khoản quản trị vui lòng đăng nhập tại trang Admin (đường dẫn /admin).');
+        }
+        await refreshRemote(prof);
+        setCurrentUser(prof);
+        showToast(`Chào mừng ${prof.name} đến với Metro Quý Công!`);
+      } catch (err) {
+        setAuthError(err.message);
+      }
+      return;
+    }
     const found = users.find(
       (u) => u.email.toLowerCase() === loginEmail.trim().toLowerCase() && u.password === loginPassword
     );
@@ -498,7 +661,7 @@ export default function App({ mode = 'customer' }) {
     showToast(`Chào mừng ${found.name} đến với Metro Quý Công!`);
   };
 
-  const handleRegister = (e) => {
+  const handleRegister = async (e) => {
     e.preventDefault();
     setAuthError('');
     if (!regName.trim() || !regEmail.trim() || !regPassword) {
@@ -511,6 +674,23 @@ export default function App({ mode = 'customer' }) {
     }
     if (regPassword !== regConfirm) {
       setAuthError('Mật khẩu xác nhận không khớp.');
+      return;
+    }
+    if (REMOTE) {
+      try {
+        const sb = sbRef.current || getClient(mode);
+        const res = await signUp(sb, regName.trim(), regEmail.trim().toLowerCase(), regPassword);
+        if (!res.session) {
+          setAuthError('Đã gửi email xác nhận. Hãy bấm liên kết trong email rồi đăng nhập.');
+          return;
+        }
+        const prof = await fetchProfile(sb, res.user.id);
+        await refreshRemote(prof);
+        setCurrentUser(prof);
+        showToast('Đăng ký tài khoản Metro Quý Công thành công!');
+      } catch (err) {
+        setAuthError(err.message);
+      }
       return;
     }
     if (users.some((u) => u.email.toLowerCase() === regEmail.trim().toLowerCase())) {
@@ -543,6 +723,17 @@ export default function App({ mode = 'customer' }) {
   };
 
   const handleLogout = () => {
+    if (REMOTE && sbRef.current) {
+      writeChainRef.current.finally(async () => {
+        await sbRef.current.auth.signOut();
+        userRef.current = null;
+        try {
+          await refreshRemote(null);
+        } catch {
+          // ignore
+        }
+      });
+    }
     setCurrentUser(null);
     setGeneratedTicket(null);
     setInspectedTicket(null);
@@ -1237,6 +1428,21 @@ export default function App({ mode = 'customer' }) {
   // ============================================================================
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 font-sans flex flex-col">
+      {/* Trạng thái kết nối máy chủ (Supabase) */}
+      {REMOTE && !dbReady && !dbError && (
+        <div className="fixed inset-0 z-[60] bg-white/90 flex items-center justify-center text-sm font-semibold text-slate-600">
+          Đang tải dữ liệu từ máy chủ Metro Quý Công...
+        </div>
+      )}
+      {REMOTE && dbError && (
+        <div className="bg-rose-600 text-white text-sm font-semibold px-4 py-2 flex items-center justify-between gap-3">
+          <span>{dbError}</span>
+          <button type="button" className="underline" onClick={() => setDbError('')}>
+            Đóng
+          </button>
+        </div>
+      )}
+
       {/* Toast Notification */}
       {toast && (
         <div
