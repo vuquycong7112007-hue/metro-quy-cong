@@ -165,12 +165,14 @@ export const seedIfEmpty = async (sb, seed) => {
   check(await sb.from('stations').upsert(seed.stations.map((s, i) => ({ id: s.id, position: i, data: s }))), 'Gieo ga');
   check(await sb.from('promo_codes').upsert(seed.promoCodes.map((p, i) => ({ code: p.code, position: i, data: p }))), 'Gieo mã');
   check(await sb.from('settings').upsert({ key: 'baseFarePerStation', value: seed.baseFarePerStation }), 'Gieo giá');
-  check(
-    await sb.from('orders').upsert(
-      seed.orders.map((o) => ({ id: o.id, user_id: o.userId, created_ts: o.createdTimestamp || 0, data: o }))
-    ),
-    'Gieo đơn hàng'
-  );
+  if (seed.orders && seed.orders.length > 0) {
+    check(
+      await sb.from('orders').upsert(
+        seed.orders.map((o) => ({ id: o.id, user_id: o.userId, created_ts: o.createdTimestamp || 0, data: o }))
+      ),
+      'Gieo đơn hàng'
+    );
+  }
   return true;
 };
 
