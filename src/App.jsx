@@ -244,6 +244,107 @@ function PaymentQrBox({ code, amount, method }) {
   );
 }
 
+const PAYMENT_QR_SECONDS = 300; // mã QR có hiệu lực 5 phút
+
+/**
+ * Bước thanh toán dùng chung (mua vé và mua thêm chuyến): hiện mã QR có đếm ngược,
+ * khách xác nhận để hoàn tất, hoặc gặp kịch bản không thành công (mã hết hạn, giao dịch bị từ chối).
+ * Khi không thành công: không tạo đơn, không trừ tiền, không dùng mã giảm giá.
+ */
+function PaymentStep({ code, amount, method, promoCode, note, onSuccess, onCancel }) {
+  const [secondsLeft, setSecondsLeft] = useState(PAYMENT_QR_SECONDS);
+  const [failReason, setFailReason] = useState(null); // null | 'expired' | 'declined'
+
+  useEffect(() => {
+    if (failReason) return undefined;
+    const t = setInterval(() => setSecondsLeft((s) => Math.max(0, s - 1)), 1000);
+    return () => clearInterval(t);
+  }, [failReason]);
+
+  useEffect(() => {
+    if (!failReason && secondsLeft <= 0) setFailReason('expired');
+  }, [secondsLeft, failReason]);
+
+  const retry = () => {
+    setSecondsLeft(PAYMENT_QR_SECONDS);
+    setFailReason(null);
+  };
+
+  if (failReason) {
+    return (
+      <div className="space-y-3" data-testid="payment-failed">
+        <div className="rounded-2xl bg-rose-50 border border-rose-200 p-4 text-center space-y-1.5">
+          <div className="mx-auto w-11 h-11 rounded-full bg-rose-100 flex items-center justify-center">
+            <X className="w-6 h-6 text-rose-600" />
+          </div>
+          <h4 className="text-sm font-extrabold text-rose-800">Thanh toán không thành công</h4>
+          <p className="text-xs text-rose-700">
+            {failReason === 'expired'
+              ? 'Mã QR đã hết hạn sau 5 phút mà chưa nhận được thanh toán.'
+              : 'Giao dịch bị ngân hàng từ chối (có thể do không đủ số dư hoặc bạn đã hủy trên ứng dụng).'}
+          </p>
+        </div>
+        <ul className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1 list-disc list-inside">
+          <li>Chưa có khoản tiền nào bị trừ.</li>
+          <li>Vé chưa được xuất.</li>
+          {promoCode && <li>Mã giảm giá {promoCode} chưa bị tính là đã dùng, bạn có thể dùng lại.</li>}
+        </ul>
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
+          >
+            Quay lại chỉnh đơn
+          </button>
+          <button
+            type="button"
+            onClick={retry}
+            className="py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow"
+          >
+            Thử lại
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const mm = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
+  const ss = String(secondsLeft % 60).padStart(2, '0');
+  return (
+    <div className="space-y-4">
+      <PaymentQrBox code={code} amount={amount} method={method} />
+      <p className="text-center text-xs font-bold text-slate-600" data-testid="payment-countdown">
+        Mã QR hết hạn sau <span className={secondsLeft <= 30 ? 'text-rose-600' : 'text-blue-700'}>{mm}:{ss}</span>
+      </p>
+      {note}
+      <div className="grid grid-cols-2 gap-2.5">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
+        >
+          Hủy
+        </button>
+        <button
+          type="button"
+          onClick={onSuccess}
+          className="py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow"
+        >
+          Xác nhận đã thanh toán
+        </button>
+      </div>
+      <button
+        type="button"
+        onClick={() => setFailReason('declined')}
+        className="w-full text-[11px] font-bold text-rose-600 hover:underline"
+      >
+        Mô phỏng: thanh toán không thành công
+      </button>
+    </div>
+  );
+}
+
 // ============================================================================
 // TRANG CHỦ (chỉ web khách hàng, hiện trước màn hình đăng nhập)
 // ============================================================================
@@ -1024,6 +1125,15 @@ export default function App({ mode = 'customer' }) {
   }, [fromStation, toStation, ticketType, quantity, isStudentDiscount, appliedPromo, stations, baseFarePerStation]);
 
   // --- Promo Code Handler ---
+  // Mỗi mã giảm giá chỉ dùng 1 lần cho mỗi tài khoản. Chỉ đơn đã thanh toán mới tính; đơn đã hoàn tiền thì mã được dùng lại.
+  const usedPromoCodes = useMemo(() => {
+    const set = new Set();
+    orders.forEach((o) => {
+      if (o.promoCode && !o.isRefunded && (!currentUser || o.userId === currentUser.id)) set.add(o.promoCode);
+    });
+    return set;
+  }, [orders, currentUser]);
+
   const handleApplyPromo = () => {
     const code = promoInput.trim().toUpperCase();
     if (!code) {
@@ -1037,6 +1147,11 @@ export default function App({ mode = 'customer' }) {
       showToast('Mã giảm giá không hợp lệ hoặc đã ngừng áp dụng!', 'error');
       return;
     }
+    if (usedPromoCodes.has(found.code)) {
+      setAppliedPromo(null);
+      showToast(`Bạn đã dùng mã ${found.code} rồi. Mỗi mã chỉ dùng được 1 lần cho mỗi tài khoản!`, 'error');
+      return;
+    }
     setAppliedPromo(found);
     showToast(`Đã áp dụng mã ${found.code} (${found.description})!`);
   };
@@ -1048,6 +1163,10 @@ export default function App({ mode = 'customer' }) {
   };
 
   const handleUseSavedPromo = (promo) => {
+    if (usedPromoCodes.has(promo.code)) {
+      showToast(`Bạn đã dùng mã ${promo.code} rồi. Mỗi mã chỉ dùng được 1 lần cho mỗi tài khoản!`, 'error');
+      return;
+    }
     setPromoInput(promo.code);
     setAppliedPromo(promo);
     showToast(`Đã áp dụng mã ${promo.code} (${promo.description})!`);
@@ -1072,6 +1191,12 @@ export default function App({ mode = 'customer' }) {
         showToast('Vui lòng nhập đầy đủ Tên trường Đại học và Mã số sinh viên (MSSV)!', 'error');
         return;
       }
+    }
+    if (appliedPromo && usedPromoCodes.has(appliedPromo.code)) {
+      setAppliedPromo(null);
+      setPromoInput('');
+      showToast(`Mã ${appliedPromo.code} đã được dùng rồi, vui lòng bỏ mã hoặc chọn mã khác!`, 'error');
+      return;
     }
     if (!agreeNoRefund) {
       showToast(`Vui lòng tích chọn đồng ý với chính sách hoàn tiền trong ${getRefundWindowLabel(ticketType)}!`, 'error');
@@ -1113,6 +1238,13 @@ export default function App({ mode = 'customer' }) {
 
   const handleConfirmPayment = () => {
     if (!paymentPending) return;
+    if (paymentPending.promoCode && usedPromoCodes.has(paymentPending.promoCode)) {
+      setPaymentPending(null);
+      setAppliedPromo(null);
+      setPromoInput('');
+      showToast(`Mã ${paymentPending.promoCode} đã được dùng ở đơn khác. Thanh toán bị hủy, chưa trừ tiền!`, 'error');
+      return;
+    }
     const d = new Date();
     const pad = (n) => String(n).padStart(2, '0');
     const paidOrder = {
@@ -1128,6 +1260,8 @@ export default function App({ mode = 'customer' }) {
     setGeneratedTicket(paidOrder);
     setPaymentPending(null);
     setAgreeNoRefund(false);
+    setAppliedPromo(null);
+    setPromoInput('');
     showToast('Thanh toán thành công! Vé QR Metro Quý Công đã sẵn sàng.');
   };
 
@@ -2006,27 +2140,18 @@ export default function App({ mode = 'customer' }) {
                 )}
               </div>
             </div>
-            <PaymentQrBox
+            <PaymentStep
+              key={paymentPending.id}
               code={paymentPending.id}
               amount={paymentPending.totalPrice}
               method={paymentPending.paymentMethod}
+              promoCode={paymentPending.promoCode}
+              onSuccess={handleConfirmPayment}
+              onCancel={() => {
+                setPaymentPending(null);
+                showToast('Đã hủy thanh toán. Chưa có khoản tiền nào bị trừ.', 'error');
+              }}
             />
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => setPaymentPending(null)}
-                className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmPayment}
-                className="py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow"
-              >
-                Xác nhận đã thanh toán
-              </button>
-            </div>
           </div>
         </div>
       )}
@@ -2065,30 +2190,22 @@ export default function App({ mode = 'customer' }) {
                 </div>
               </div>
             </div>
-            <PaymentQrBox
+            <PaymentStep
+              key={`${addTripTicket.id}-${addTripTicket.addedTrips || 0}`}
               code={`${addTripTicket.id}-T${(addTripTicket.addedTrips || 0) + 1}`}
               amount={getExtraTripPrice(addTripTicket)}
               method={addTripTicket.paymentMethod || 'QR Banking'}
+              note={
+                <p className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5">
+                  Chuyến mua thêm được hoàn tiền cùng vé nếu còn trong thời hạn hoàn tiền và vé chưa quét qua cổng.
+                </p>
+              }
+              onSuccess={() => handleConfirmAddTrip(addTripTicket.id)}
+              onCancel={() => {
+                setAddTripTicket(null);
+                showToast('Đã hủy mua thêm chuyến. Chưa có khoản tiền nào bị trừ.', 'error');
+              }}
             />
-            <p className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5">
-              Chuyến mua thêm được hoàn tiền cùng vé nếu còn trong thời hạn hoàn tiền và vé chưa quét qua cổng.
-            </p>
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => setAddTripTicket(null)}
-                className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                onClick={() => handleConfirmAddTrip(addTripTicket.id)}
-                className="py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow"
-              >
-                Xác nhận đã thanh toán
-              </button>
-            </div>
           </div>
         </div>
       )}
@@ -2272,6 +2389,7 @@ export default function App({ mode = 'customer' }) {
                       ) : (
                         activePromoNotifications.map((promo) => {
                           const isSaved = savedPromos.includes(promo.code);
+                          const isUsed = usedPromoCodes.has(promo.code);
                           return (
                             <div
                               key={promo.code}
@@ -2282,8 +2400,8 @@ export default function App({ mode = 'customer' }) {
                                   <span className="text-xs font-extrabold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md border border-blue-200">
                                     {promo.code}
                                   </span>
-                                  <span className="text-[10px] font-bold text-teal-700">
-                                    Ưu đãi mới
+                                  <span className={`text-[10px] font-bold ${isUsed ? 'text-slate-400' : 'text-teal-700'}`}>
+                                    {isUsed ? 'Bạn đã dùng mã này' : 'Ưu đãi mới'}
                                   </span>
                                 </div>
                                 <p className="text-xs text-slate-600 mt-1 truncate">
@@ -2594,6 +2712,7 @@ export default function App({ mode = 'customer' }) {
                       <div className="flex flex-wrap gap-2">
                         {savedPromoObjects.map((promo) => {
                           const isUsing = appliedPromo?.code === promo.code;
+                          const isUsed = usedPromoCodes.has(promo.code);
                           return (
                             <div
                               key={promo.code}
@@ -2611,18 +2730,21 @@ export default function App({ mode = 'customer' }) {
                               </div>
                               <button
                                 type="button"
+                                disabled={isUsed}
                                 onClick={() =>
                                   isUsing
                                     ? (setAppliedPromo(null), setPromoInput(''))
                                     : handleUseSavedPromo(promo)
                                 }
                                 className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
-                                  isUsing
+                                  isUsed
+                                    ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                                    : isUsing
                                     ? 'bg-rose-100 text-rose-700 hover:bg-rose-200'
                                     : 'bg-blue-600 text-white hover:bg-blue-700'
                                 }`}
                               >
-                                {isUsing ? 'Bỏ chọn' : 'Sử dụng'}
+                                {isUsed ? 'Đã dùng' : isUsing ? 'Bỏ chọn' : 'Sử dụng'}
                               </button>
                             </div>
                           );
