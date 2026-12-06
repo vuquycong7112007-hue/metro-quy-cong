@@ -268,6 +268,159 @@ function TicketQRCode({ code, size = 140 }) {
 }
 
 // ============================================================================
+// TRANG CHỦ (chỉ web khách hàng, hiện trước màn hình đăng nhập)
+// ============================================================================
+function LandingPage({ onLogin, onRegister }) {
+  const features = [
+    {
+      icon: Ticket,
+      title: 'Đặt vé trực tuyến',
+      text: 'Chọn ga đi, ga đến và loại vé, hệ thống tự tính giá và áp mã giảm giá.'
+    },
+    {
+      icon: QrCode,
+      title: 'Vé điện tử có mã QR',
+      text: 'Vé nằm sẵn trong mục "Vé của tôi", có mã QR để quét khi qua cổng ga.'
+    },
+    {
+      icon: RefreshCw,
+      title: 'Hoàn vé theo quy định',
+      text: 'Hoàn vé ngay trên web, có đếm ngược thời gian còn lại được hoàn.'
+    }
+  ];
+  const tickets = [
+    { name: 'Vé lượt', refund: 'Hoàn trong 15 phút kể từ lúc mua', note: 'Đi một chuyến giữa hai ga' },
+    { name: 'Vé ngày', refund: 'Hoàn trong 24 giờ kể từ lúc mua', note: 'Đi không giới hạn trong ngày' },
+    {
+      name: 'Vé tháng',
+      refund: 'Hoàn trong 3 ngày kể từ lúc mua',
+      note: '200.000đ; sinh viên chỉ 100.000đ'
+    }
+  ];
+  const steps = [
+    'Đăng ký hoặc đăng nhập tài khoản',
+    'Chọn ga đi, ga đến, loại vé và nhập mã giảm giá',
+    'Thanh toán và nhận vé QR trong "Vé của tôi"'
+  ];
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-800 font-sans">
+      <header className="bg-slate-900 text-white">
+        <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-teal-500 flex items-center justify-center">
+              <Train className="w-5 h-5 text-white" />
+            </div>
+            <span className="font-extrabold tracking-tight">
+              Metro <span className="text-teal-400">Quý Công</span>
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onLogin}
+              className="px-4 py-2 rounded-xl text-sm font-bold text-white hover:bg-white/10 transition-all"
+            >
+              Đăng nhập
+            </button>
+            <button
+              type="button"
+              onClick={onRegister}
+              className="px-4 py-2 rounded-xl text-sm font-bold bg-blue-600 hover:bg-blue-700 text-white transition-all"
+            >
+              Đăng ký
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <section className="bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-950 text-white">
+        <div className="max-w-5xl mx-auto px-4 py-16 sm:py-24 text-center">
+          <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight leading-tight">
+            Mua vé tàu điện Metro
+            <br />
+            <span className="text-teal-400">nhanh, gọn, ngay trên web</span>
+          </h1>
+          <p className="mt-5 text-slate-300 text-sm sm:text-base max-w-2xl mx-auto">
+            Chọn ga, chọn loại vé, nhận vé QR và hoàn vé khi cần. Không phải xếp hàng tại quầy.
+          </p>
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={onRegister}
+              className="px-6 py-3 rounded-2xl bg-teal-500 hover:bg-teal-600 text-slate-900 font-extrabold text-sm shadow-lg flex items-center gap-2 transition-all"
+            >
+              Đặt vé ngay <ArrowRight className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={onLogin}
+              className="px-6 py-3 rounded-2xl border border-white/30 hover:bg-white/10 font-bold text-sm transition-all"
+            >
+              Tôi đã có tài khoản
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section className="max-w-5xl mx-auto px-4 py-12">
+        <h2 className="text-xl sm:text-2xl font-extrabold text-center">Tính năng chính</h2>
+        <div className="mt-6 grid gap-4 sm:grid-cols-3">
+          {features.map((f) => (
+            <div key={f.title} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+              <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center">
+                <f.icon className="w-5 h-5" />
+              </div>
+              <h3 className="mt-3 font-bold">{f.title}</h3>
+              <p className="mt-1 text-sm text-slate-600">{f.text}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="bg-white border-y border-slate-200">
+        <div className="max-w-5xl mx-auto px-4 py-12">
+          <h2 className="text-xl sm:text-2xl font-extrabold text-center">Các loại vé và chính sách hoàn vé</h2>
+          <div className="mt-6 grid gap-4 sm:grid-cols-3">
+            {tickets.map((t) => (
+              <div key={t.name} className="rounded-2xl border border-slate-200 p-5">
+                <h3 className="font-extrabold text-blue-700">{t.name}</h3>
+                <p className="mt-1 text-sm text-slate-600">{t.note}</p>
+                <p className="mt-3 text-xs font-semibold text-teal-700 flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5" /> {t.refund}
+                </p>
+              </div>
+            ))}
+          </div>
+          <p className="mt-4 text-xs text-slate-500 text-center">
+            Vé chỉ được hoàn khi chưa quét qua cổng ga.
+          </p>
+        </div>
+      </section>
+
+      <section className="max-w-5xl mx-auto px-4 py-12">
+        <h2 className="text-xl sm:text-2xl font-extrabold text-center">Cách mua vé</h2>
+        <ol className="mt-6 grid gap-4 sm:grid-cols-3">
+          {steps.map((text, i) => (
+            <li key={text} className="bg-white rounded-2xl border border-slate-200 p-5 flex gap-3">
+              <span className="w-8 h-8 shrink-0 rounded-full bg-slate-900 text-white font-extrabold text-sm flex items-center justify-center">
+                {i + 1}
+              </span>
+              <span className="text-sm text-slate-700">{text}</span>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      <footer className="bg-slate-900 text-slate-400 text-xs">
+        <div className="max-w-5xl mx-auto px-4 py-6 text-center">
+          Dự án học phần "Xây dựng hệ thống bán vé tàu điện Metro" • Bản mô phỏng, chưa có thanh toán thật.
+        </div>
+      </footer>
+    </div>
+  );
+}
+
+// ============================================================================
 // MAIN APPLICATION
 // ============================================================================
 
@@ -312,6 +465,12 @@ export default function App({ mode = 'customer' }) {
 
   // --- Auth Form State ---
   const [authTab, setAuthTab] = useState('login'); // 'login' | 'register'
+  const [showLanding, setShowLanding] = useState(true); // trang chủ trước đăng nhập (chỉ web khách)
+  const [bootWait, setBootWait] = useState(true); // chờ tối đa 2,5 giây để khôi phục phiên rồi hiện trang chủ
+  useEffect(() => {
+    const t = setTimeout(() => setBootWait(false), 2500);
+    return () => clearTimeout(t);
+  }, []);
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [regName, setRegName] = useState('');
@@ -1220,6 +1379,30 @@ export default function App({ mode = 'customer' }) {
   // ============================================================================
   // RENDER: AUTH GATE (MANDATORY LOGIN / REGISTER)
   // ============================================================================
+  if (!currentUser && !isAdminSite && showLanding) {
+    if (REMOTE && !dbReady && !dbError && bootWait) {
+      return (
+        <div className="min-h-screen bg-slate-900 flex items-center justify-center text-sm font-semibold text-slate-300">
+          Đang tải Metro Quý Công...
+        </div>
+      );
+    }
+    return (
+      <LandingPage
+        onLogin={() => {
+          setAuthTab('login');
+          setAuthError('');
+          setShowLanding(false);
+        }}
+        onRegister={() => {
+          setAuthTab('register');
+          setAuthError('');
+          setShowLanding(false);
+        }}
+      />
+    );
+  }
+
   if (!currentUser) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-950 flex items-center justify-center p-4 font-sans">
