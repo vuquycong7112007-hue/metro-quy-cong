@@ -26,9 +26,25 @@ import {
   SlidersHorizontal,
   GraduationCap,
   Tag,
-  Bell
+  Bell,
+  Users,
+  KeyRound
 } from 'lucide-react';
-import { REMOTE, getClient, loadAll, snapshotOf, pushChanges, seedIfEmpty, signIn, signUp, fetchProfile } from './db.js';
+import {
+  REMOTE,
+  getClient,
+  loadAll,
+  snapshotOf,
+  pushChanges,
+  seedIfEmpty,
+  signIn,
+  signUp,
+  fetchProfile,
+  updateProfile,
+  changePassword,
+  loadCustomers,
+  setCustomerLocked
+} from './db.js';
 
 // ============================================================================
 // INITIAL DATA & CONSTANTS - METRO QUÝ CÔNG
@@ -539,6 +555,18 @@ export default function App({ mode = 'customer' }) {
   const [regPassword, setRegPassword] = useState('');
   const [regConfirm, setRegConfirm] = useState('');
   const [authError, setAuthError] = useState('');
+  // Tài khoản của tôi (sửa thông tin, đổi mật khẩu)
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [profName, setProfName] = useState('');
+  const [profPhone, setProfPhone] = useState('');
+  const [pwOld, setPwOld] = useState('');
+  const [pwNew, setPwNew] = useState('');
+  const [pwNew2, setPwNew2] = useState('');
+  const [accountMsg, setAccountMsg] = useState(null);
+  // Admin: quản lý khách hàng
+  const [customers, setCustomers] = useState([]);
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [expandedCustomer, setExpandedCustomer] = useState(null);
 
   // --- App Data State ---
   const [stations, setStations] = useState(() =>
@@ -568,7 +596,7 @@ export default function App({ mode = 'customer' }) {
 
   // --- Navigation State ---
   const [customerTab, setCustomerTab] = useState('book'); // 'book' | 'tickets' | 'routes'
-  const [adminTab, setAdminTab] = useState('dashboard'); // 'dashboard' | 'stations' | 'orders'
+  const [adminTab, setAdminTab] = useState('dashboard'); // 'dashboard' | 'stations' | 'orders' | 'customers'
   const [showNotifications, setShowNotifications] = useState(false);
 
   // --- Booking Form State ---
@@ -727,7 +755,7 @@ export default function App({ mode = 'customer' }) {
         let user = null;
         if (data.session) {
           const prof = await fetchProfile(sbRef.current, data.session.user.id);
-          if (prof && (prof.role === 'admin') === isAdminSite) user = prof;
+          if (prof && !prof.locked && (prof.role === 'admin') === isAdminSite) user = prof;
           else await sbRef.current.auth.signOut();
         }
         if (!alive) return;
@@ -855,6 +883,10 @@ export default function App({ mode = 'customer' }) {
           await sb.auth.signOut();
           throw new Error('Tài khoản quản trị vui lòng đăng nhập tại trang Admin (đường dẫn /admin).');
         }
+        if (prof.locked) {
+          await sb.auth.signOut();
+          throw new Error('Tài khoản này đã bị khóa. Vui lòng liên hệ quản trị viên.');
+        }
         await refreshRemote(prof);
         setDbError('');
         setDbReady(true);
@@ -870,6 +902,10 @@ export default function App({ mode = 'customer' }) {
     );
     if (!found) {
       setAuthError('Email hoặc mật khẩu không chính xác!');
+      return;
+    }
+    if (found.locked) {
+      setAuthError('Tài khoản này đã bị khóa. Vui lòng liên hệ quản trị viên.');
       return;
     }
     if (isAdminSite && found.role !== 'admin') {
@@ -933,6 +969,89 @@ export default function App({ mode = 'customer' }) {
     setUsers((prev) => [...prev, newUser]);
     setCurrentUser(newUser);
     showToast('Đăng ký tài khoản Metro Quý Công thành công!');
+  };
+
+  // --- Tài khoản của tôi ---
+  const openAccount = () => {
+    setProfName(currentUser.name || '');
+    setProfPhone(currentUser.phone || '');
+    setPwOld('');
+    setPwNew('');
+    setPwNew2('');
+    setAccountMsg(null);
+    setAccountOpen(true);
+  };
+
+  const handleSaveProfile = async (e) => {
+    e.preventDefault();
+    const name = profName.trim();
+    const phone = profPhone.trim();
+    if (!name) {
+      setAccountMsg({ type: 'error', section: 'profile', text: 'Họ tên không được để trống.' });
+      return;
+    }
+    if (phone && !/^[0-9+\s().-]{8,15}$/.test(phone)) {
+      setAccountMsg({ type: 'error', section: 'profile', text: 'Số điện thoại không hợp lệ (8–15 chữ số).' });
+      return;
+    }
+    try {
+      if (REMOTE) await updateProfile(sbRef.current, currentUser.id, { name, phone });
+      else setUsers((prev) => prev.map((u) => (u.id === currentUser.id ? { ...u, name, phone } : u)));
+      setCurrentUser((prev) => ({ ...prev, name, phone }));
+      setAccountMsg({ type: 'ok', section: 'profile', text: 'Đã lưu thông tin tài khoản.' });
+    } catch (err) {
+      setAccountMsg({ type: 'error', section: 'profile', text: err.message });
+    }
+  };
+
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    const fail = (text) => setAccountMsg({ type: 'error', section: 'password', text });
+    if (!pwOld) return fail('Vui lòng nhập mật khẩu hiện tại.');
+    if (pwNew.length < 6) return fail('Mật khẩu mới phải có ít nhất 6 ký tự.');
+    if (pwNew !== pwNew2) return fail('Mật khẩu xác nhận không khớp.');
+    if (pwNew === pwOld) return fail('Mật khẩu mới phải khác mật khẩu hiện tại.');
+    try {
+      if (REMOTE) {
+        await changePassword(sbRef.current, currentUser.email, pwOld, pwNew);
+      } else {
+        const me = users.find((u) => u.id === currentUser.id);
+        if (!me || me.password !== pwOld) return fail('Mật khẩu hiện tại không đúng.');
+        setUsers((prev) => prev.map((u) => (u.id === currentUser.id ? { ...u, password: pwNew } : u)));
+        setCurrentUser((prev) => ({ ...prev, password: pwNew }));
+      }
+      setPwOld('');
+      setPwNew('');
+      setPwNew2('');
+      setAccountMsg({ type: 'ok', section: 'password', text: 'Đã đổi mật khẩu thành công.' });
+    } catch (err) {
+      fail(err.message);
+    }
+  };
+
+  // --- Admin: quản lý khách hàng ---
+  const refreshCustomers = async () => {
+    if (!REMOTE || !sbRef.current) return;
+    try {
+      setCustomers(await loadCustomers(sbRef.current));
+    } catch (err) {
+      showToast(`Không tải được danh sách khách: ${err.message}`, 'error');
+    }
+  };
+
+  const handleToggleLock = async (c) => {
+    const next = !c.locked;
+    try {
+      if (REMOTE) {
+        await setCustomerLocked(sbRef.current, c.id, next);
+        await refreshCustomers();
+      } else {
+        setUsers((prev) => prev.map((u) => (u.id === c.id ? { ...u, locked: next } : u)));
+      }
+      showToast(next ? `Đã khóa tài khoản ${c.email}.` : `Đã mở khóa tài khoản ${c.email}.`);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
   };
 
   const handleQuickFillDemo = (role) => {
@@ -1462,6 +1581,28 @@ export default function App({ mode = 'customer' }) {
     });
   }, [orders, orderStatusFilter, orderSearch]);
 
+  useEffect(() => {
+    if (!REMOTE || !dbReady || currentUser?.role !== 'admin' || adminTab !== 'customers') return;
+    refreshCustomers();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adminTab, dbReady, currentUser]);
+
+  const customerRows = useMemo(() => {
+    const base = REMOTE
+      ? customers
+      : users
+          .filter((u) => u.role === 'customer')
+          .map((u) => ({ id: u.id, name: u.name, email: u.email, phone: u.phone || '', locked: Boolean(u.locked), created_at: null }));
+    const q = customerSearch.trim().toLowerCase();
+    return base
+      .map((c) => {
+        const mine = orders.filter((o) => o.userId === c.id);
+        const spent = mine.filter((o) => !o.isRefunded).reduce((sum, o) => sum + (o.totalPrice || 0), 0);
+        return { ...c, orderCount: mine.length, spent, orders: mine };
+      })
+      .filter((c) => !q || [c.name, c.email, c.phone].some((v) => (v || '').toLowerCase().includes(q)));
+  }, [customers, users, orders, customerSearch]);
+
   const activePromoNotifications = useMemo(
     () => promoCodes.filter((p) => p.active),
     [promoCodes]
@@ -1846,6 +1987,65 @@ export default function App({ mode = 'customer' }) {
       )}
 
       {/* Payment QR Modal (đặt vé mới) */}
+      {accountOpen && (
+        <div className="fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 my-4">
+            <div className="p-5 border-b border-slate-200 flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                <User className="w-5 h-5 text-blue-700" /> Tài khoản của tôi
+              </h3>
+              <button type="button" onClick={() => setAccountOpen(false)} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveProfile} className="p-5 space-y-3 border-b border-slate-100">
+              <p className="text-xs font-extrabold text-slate-500 uppercase">Thông tin cá nhân</p>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 uppercase mb-1.5">Email (không đổi được)</label>
+                <input type="email" disabled value={currentUser.email || ''} className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm bg-slate-50 text-slate-500" />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 uppercase mb-1.5">Họ và tên</label>
+                <input type="text" value={profName} onChange={(e) => setProfName(e.target.value)} className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 uppercase mb-1.5">Số điện thoại</label>
+                <input type="tel" value={profPhone} onChange={(e) => setProfPhone(e.target.value)} placeholder="VD: 0912345678" className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
+              </div>
+              {accountMsg && accountMsg.section === 'profile' && (
+                  <p className={`text-xs font-semibold ${accountMsg.type === 'ok' ? 'text-emerald-700' : 'text-rose-600'}`}>{accountMsg.text}</p>
+                )}
+              <button type="submit" className="w-full py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow">
+                Lưu thông tin
+              </button>
+            </form>
+            <form onSubmit={handleChangePassword} className="p-5 space-y-3">
+              <p className="text-xs font-extrabold text-slate-500 uppercase flex items-center gap-1.5">
+                <KeyRound className="w-3.5 h-3.5" /> Đổi mật khẩu
+              </p>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 uppercase mb-1.5">Mật khẩu hiện tại</label>
+                <input type="password" value={pwOld} onChange={(e) => setPwOld(e.target.value)} className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 uppercase mb-1.5">Mật khẩu mới</label>
+                <input type="password" value={pwNew} onChange={(e) => setPwNew(e.target.value)} placeholder="Tối thiểu 6 ký tự" className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 uppercase mb-1.5">Nhập lại mật khẩu mới</label>
+                <input type="password" value={pwNew2} onChange={(e) => setPwNew2(e.target.value)} className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
+              </div>
+              {accountMsg && accountMsg.section === 'password' && (
+                  <p className={`text-xs font-semibold ${accountMsg.type === 'ok' ? 'text-emerald-700' : 'text-rose-600'}`}>{accountMsg.text}</p>
+                )}
+              <button type="submit" className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow">
+                Đổi mật khẩu
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
       {paymentPending && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[92vh] overflow-y-auto">
@@ -2088,12 +2288,18 @@ export default function App({ mode = 'customer' }) {
           {/* User Info + Logout */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
 
-            <div className="flex items-center gap-2 bg-slate-100 px-3 py-1.5 rounded-xl">
+            <button
+              type="button"
+              onClick={openAccount}
+              title="Tài khoản của tôi: sửa thông tin, đổi mật khẩu"
+              className="flex items-center gap-2 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-xl transition-all"
+            >
               <User className="w-4 h-4 text-blue-700 shrink-0" />
               <span className="text-xs font-bold text-slate-700 max-w-[120px] truncate">
                 {currentUser.name}
               </span>
-            </div>
+              <span className="hidden md:inline text-[11px] font-bold text-blue-700">• Tài khoản</span>
+            </button>
 
             {portal === 'customer' && (
               <div className="relative">
@@ -2923,6 +3129,18 @@ export default function App({ mode = 'customer' }) {
               <FileText className="w-4 h-4" />
               Quản lý Đơn hàng & Vé ({orders.length})
             </button>
+            <button
+              type="button"
+              onClick={() => setAdminTab('customers')}
+              className={`flex-1 sm:flex-none px-4 py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-all ${
+                adminTab === 'customers'
+                  ? 'bg-slate-900 text-white shadow'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <Users className="w-4 h-4" />
+              Quản lý Khách hàng ({customerRows.length})
+            </button>
           </div>
 
           {/* ADMIN TAB 1: DASHBOARD */}
@@ -3234,6 +3452,112 @@ export default function App({ mode = 'customer' }) {
           )}
 
           {/* ADMIN TAB 3: ORDER MANAGEMENT */}
+          {/* ADMIN TAB 4: KHÁCH HÀNG */}
+          {adminTab === 'customers' && (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900">
+                    Quản lý Khách hàng ({customerRows.length})
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Xem thông tin, lịch sử mua vé và khóa / mở khóa tài khoản khách hàng.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="relative w-full sm:w-64">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2" />
+                    <input
+                      type="text"
+                      value={customerSearch}
+                      onChange={(e) => setCustomerSearch(e.target.value)}
+                      placeholder="Tìm tên, email, số điện thoại..."
+                      className="w-full pl-9 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    />
+                  </div>
+                  {REMOTE && (
+                    <button type="button" onClick={refreshCustomers} title="Tải lại" className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700">
+                      <RefreshCw className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 text-left text-[11px] uppercase text-slate-500">
+                      <th className="px-4 py-3 font-bold">Khách hàng</th>
+                      <th className="px-4 py-3 font-bold">Số điện thoại</th>
+                      <th className="px-4 py-3 font-bold text-right">Số đơn</th>
+                      <th className="px-4 py-3 font-bold text-right">Đã chi (chưa tính vé hoàn)</th>
+                      <th className="px-4 py-3 font-bold">Trạng thái</th>
+                      <th className="px-4 py-3 font-bold text-right">Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {customerRows.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                          Chưa có khách hàng nào phù hợp.
+                        </td>
+                      </tr>
+                    )}
+                    {customerRows.map((c) => (
+                      <React.Fragment key={c.id}>
+                        <tr className="border-t border-slate-100 hover:bg-slate-50">
+                          <td className="px-4 py-3">
+                            <div className="font-bold text-slate-900">{c.name || '(chưa đặt tên)'}</div>
+                            <div className="text-slate-500">{c.email}</div>
+                          </td>
+                          <td className="px-4 py-3 text-slate-700">{c.phone || '—'}</td>
+                          <td className="px-4 py-3 text-right font-bold text-slate-800">{c.orderCount}</td>
+                          <td className="px-4 py-3 text-right font-bold text-slate-800">{c.spent.toLocaleString('vi-VN')}đ</td>
+                          <td className="px-4 py-3">
+                            <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${c.locked ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}`}>
+                              {c.locked ? 'Đã khóa' : 'Hoạt động'}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="flex flex-wrap justify-end gap-1.5">
+                              <button type="button" onClick={() => setExpandedCustomer(expandedCustomer === c.id ? null : c.id)} className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold">
+                                {expandedCustomer === c.id ? 'Ẩn đơn' : 'Xem đơn'}
+                              </button>
+                              <button type="button" onClick={() => handleToggleLock(c)} className={`px-2.5 py-1 rounded-lg font-bold border ${c.locked ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200' : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'}`}>
+                                {c.locked ? 'Mở khóa' : 'Khóa'}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                        {expandedCustomer === c.id && (
+                          <tr className="bg-slate-50/70">
+                            <td colSpan={6} className="px-4 py-3">
+                              {c.orders.length === 0 ? (
+                                <p className="text-slate-400">Khách này chưa mua vé nào.</p>
+                              ) : (
+                                <ul className="space-y-1">
+                                  {c.orders.map((o) => (
+                                    <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 text-slate-700">
+                                      <span>
+                                        <span className="font-bold">{o.id}</span> • {o.ticketType} • {o.fromStation} → {o.toStation}
+                                      </span>
+                                      <span>
+                                        {(o.totalPrice || 0).toLocaleString('vi-VN')}đ • {o.isRefunded ? 'Đã hoàn tiền' : o.usageStatus}
+                                      </span>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           {adminTab === 'orders' && (
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
               <div className="p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
