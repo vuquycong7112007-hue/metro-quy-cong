@@ -97,108 +97,8 @@ const formatDateTime = (ts) => {
   const d = new Date(ts);
   return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
-const SEED_CUSTOMERS = ['Trần Thu Hà', 'Lê Hoàng Nam', 'Phạm Minh Anh', 'Đỗ Quang Huy', 'Bùi Thị Lan', 'Hoàng Gia Bảo'];
-const SEED_ROUTES = [
-  ['Ga Quý Công Trung Tâm', 'Ga Ba Son', 'Vé lượt', 12000],
-  ['Ga Tân Cảng', 'Ga Thủ Đức', 'Vé lượt', 20000],
-  ['Ga Nhà Hát Thành Phố', 'Ga Đại Học Quốc Gia', 'Vé ngày', 30000],
-  ['Ga Thảo Điền', 'Ga Bến Xe Suối Tiên', 'Vé tháng', 200000],
-  ['Ga Rạch Chiếc', 'Ga Khu Công Nghệ Cao', 'Vé lượt', 16000]
-];
-const buildSeedHistory = () => {
-  const list = [];
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
-  let n = 0;
-  for (let dayAgo = 6; dayAgo >= 1; dayAgo--) {
-    const perDay = 2 + ((dayAgo * 7) % 4);
-    for (let k = 0; k < perDay; k++) {
-      const [from, to, type, price] = SEED_ROUTES[(dayAgo + k) % SEED_ROUTES.length];
-      const qty = 1 + ((dayAgo + k) % 3);
-      const ts = startOfToday.getTime() - dayAgo * DAY_MS + (7 + k * 3) * 60 * 60 * 1000;
-      n += 1;
-      list.push({
-        id: `MQC-7${String(10000 + n * 137).slice(-5)}`,
-        userId: `u-mqc-seed-${(dayAgo + k) % SEED_CUSTOMERS.length}`,
-        customerName: SEED_CUSTOMERS[(dayAgo + k) % SEED_CUSTOMERS.length],
-        fromStation: from,
-        toStation: to,
-        ticketType: type,
-        quantity: qty,
-        remainingTrips: 0,
-        unitPrice: price,
-        totalPrice: price * qty,
-        paymentMethod: PAYMENT_METHODS_SEED[(dayAgo + k) % 3],
-        createdAt: formatDateTime(ts),
-        createdTimestamp: ts,
-        usageStatus: 'Đã sử dụng',
-        isRefunded: false,
-        status: 'Đã thanh toán'
-      });
-    }
-  }
-  return list;
-};
-const PAYMENT_METHODS_SEED = ['Ví điện tử', 'QR Banking', 'Thẻ nội địa'];
-
-const INITIAL_ORDERS_BASE = [
-  {
-    id: 'MQC-849201',
-    userId: 'u-mqc-cust-1',
-    customerName: 'Vũ Quý Công',
-    fromStation: 'Ga Quý Công Trung Tâm',
-    toStation: 'Ga Thảo Điền',
-    ticketType: 'Vé lượt',
-    quantity: 1,
-    remainingTrips: 1,
-    unitPrice: 14000,
-    totalPrice: 14000,
-    paymentMethod: 'QR Banking',
-    createdAt: formatDateTime(Date.now() - 2 * 60 * 1000),
-    createdTimestamp: Date.now() - 2 * 60 * 1000, // Vừa mua (vé lượt), còn khoảng 13 phút để test hoàn tiền
-    usageStatus: 'Còn hiệu lực',
-    isRefunded: false,
-    status: 'Đã thanh toán • Hoàn tiền trong 15 phút'
-  },
-  {
-    id: 'MQC-849188',
-    userId: 'u-mqc-cust-2',
-    customerName: 'Nguyễn Minh Đức',
-    fromStation: 'Ga Tân Cảng',
-    toStation: 'Ga Thủ Đức',
-    ticketType: 'Vé ngày',
-    quantity: 2,
-    remainingTrips: 0,
-    unitPrice: 30000,
-    totalPrice: 60000,
-    paymentMethod: 'Ví điện tử',
-    createdAt: formatDateTime(Date.now() - 45 * 60 * 1000),
-    createdTimestamp: Date.now() - 45 * 60 * 1000,
-    usageStatus: 'Đã sử dụng',
-    isRefunded: false,
-    status: 'Đã thanh toán • Hết hạn hoàn tiền'
-  },
-  {
-    id: 'MQC-849150',
-    userId: 'u-mqc-cust-3',
-    customerName: 'Nguyễn Ngọc Tuệ',
-    fromStation: 'Ga Quý Công Trung Tâm',
-    toStation: 'Ga Bến Xe Suối Tiên',
-    ticketType: 'Vé tháng',
-    quantity: 1,
-    remainingTrips: 1,
-    unitPrice: 200000,
-    totalPrice: 200000,
-    paymentMethod: 'Thẻ nội địa',
-    createdAt: formatDateTime(Date.now() - 120 * 60 * 1000),
-    createdTimestamp: Date.now() - 120 * 60 * 1000,
-    usageStatus: 'Còn hiệu lực',
-    isRefunded: false,
-    status: 'Đã thanh toán • Hoàn tiền trong 3 ngày'
-  }
-];
-
-const INITIAL_ORDERS = [...INITIAL_ORDERS_BASE, ...buildSeedHistory()];
+// Không còn đơn mẫu: biểu đồ doanh thu bắt đầu từ 0 và chỉ tăng khi có khách mua vé thật.
+const INITIAL_ORDERS = [];
 
 const TICKET_TYPES = [
   { label: 'Vé lượt', sub: '1 lần đi theo chặng' },
@@ -2083,20 +1983,28 @@ export default function App({ mode = 'customer' }) {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="space-y-1">
+            <div className="space-y-2">
               <h3 className="text-base font-extrabold text-slate-900">Quét mã QR để thanh toán</h3>
-              <p className="text-xs text-slate-600">
-                <span className="font-bold text-slate-900">
-                  {paymentPending.fromStation} → {paymentPending.toStation}
-                </span>
-                {' • '}
-                {paymentPending.ticketType} (x{paymentPending.quantity})
-              </p>
-              {paymentPending.promoCode && (
-                <p className="text-xs text-emerald-700 font-semibold">
-                  Mã {paymentPending.promoCode} (-{paymentPending.promoDiscount?.toLocaleString('vi-VN')}đ)
-                </p>
-              )}
+              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 space-y-1.5 text-xs">
+                <div className="flex justify-between gap-3">
+                  <span className="text-slate-500">Ga đi</span>
+                  <span className="font-bold text-slate-900 text-right">{paymentPending.fromStation}</span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-slate-500">Ga đến</span>
+                  <span className="font-bold text-slate-900 text-right">{paymentPending.toStation}</span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-slate-500">Loại vé</span>
+                  <span className="font-bold text-slate-900 text-right">{paymentPending.ticketType} × {paymentPending.quantity}</span>
+                </div>
+                {paymentPending.promoCode && (
+                  <div className="flex justify-between gap-3">
+                    <span className="text-slate-500">Mã {paymentPending.promoCode}</span>
+                    <span className="font-bold text-emerald-700 text-right">-{paymentPending.promoDiscount?.toLocaleString('vi-VN')}đ</span>
+                  </div>
+                )}
+              </div>
             </div>
             <PaymentQrBox
               code={paymentPending.id}
