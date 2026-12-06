@@ -2,8 +2,8 @@
 // REMOTE = false và web tự dùng localStorage như trước.
 import { createClient } from '@supabase/supabase-js';
 
-const URL = import.meta.env.VITE_SUPABASE_URL;
-const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const URL = import.meta.env.VITE_SUPABASE_URL || 'https://ysfqnqclvqhrafkelcwg.supabase.co';
+const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_mSnBu1EhJ1wQbEwaI8rcFg_DoRlBxT7';
 
 export const REMOTE = Boolean(URL && KEY);
 
@@ -33,9 +33,51 @@ const check = ({ error }, what) => {
 };
 
 export const fetchProfile = async (sb, userId) => {
-  const { data, error } = await sb.from('profiles').select('id,name,email,role').eq('id', userId).maybeSingle();
+  // Cột phone / locked chỉ có sau khi chạy supabase/migration_customers.sql; chưa có thì dùng cột cơ bản.
+  let res = await sb.from('profiles').select('id,name,email,role,phone,locked').eq('id', userId).maybeSingle();
+  if (res.error) res = await sb.from('profiles').select('id,name,email,role').eq('id', userId).maybeSingle();
+  if (res.error) throw new Error(res.error.message);
+  return res.data;
+};
+
+// Khách tự sửa họ tên / số điện thoại của mình.
+export const updateProfile = async (sb, userId, { name, phone }) => {
+  const { error } = await sb.from('profiles').update({ name, phone }).eq('id', userId);
+  if (error) {
+    throw new Error(
+      /phone|column|permission/i.test(error.message)
+        ? 'Chưa bật tính năng này trên máy chủ (cần chạy file supabase/migration_customers.sql).'
+        : error.message
+    );
+  }
+};
+
+// Đổi mật khẩu: xác nhận mật khẩu cũ rồi mới đặt mật khẩu mới.
+export const changePassword = async (sb, email, oldPassword, newPassword) => {
+  const chk = await sb.auth.signInWithPassword({ email, password: oldPassword });
+  if (chk.error) throw new Error('Mật khẩu hiện tại không đúng.');
+  const { error } = await sb.auth.updateUser({ password: newPassword });
   if (error) throw new Error(error.message);
-  return data;
+};
+
+// Admin: danh sách khách hàng.
+export const loadCustomers = async (sb) => {
+  let res = await sb.from('profiles').select('id,name,email,phone,locked,created_at').eq('role', 'customer').order('created_at', { ascending: false });
+  if (res.error) res = await sb.from('profiles').select('id,name,email,created_at').eq('role', 'customer').order('created_at', { ascending: false });
+  if (res.error) throw new Error(res.error.message);
+  return (res.data || []).map((r) => ({ phone: '', locked: false, ...r }));
+};
+
+// Admin: khóa / mở khóa khách.
+export const setCustomerLocked = async (sb, id, locked) => {
+  const { error } = await sb.rpc('admin_set_locked', { target: id, v: locked });
+  if (error) {
+    throw new Error(
+      /admin_set_locked|function/i.test(error.message)
+        ? 'Chưa bật tính năng này trên máy chủ (cần chạy file supabase/migration_customers.sql).'
+        : error.message
+    );
+  }
 };
 
 // Tải toàn bộ dữ liệu mà người dùng hiện tại được phép xem (RLS lọc phía server).
@@ -44,7 +86,9 @@ export const loadAll = async (sb, user) => {
     sb.from('stations').select('id,position,data').order('position'),
     sb.from('promo_codes').select('code,position,data').order('position'),
     sb.from('settings').select('key,value'),
-    sb.from('orders').select('id,created_ts,data').order('created_ts', { ascending: false }),
+    user
+      ? sb.from('orders').select('id,created_ts,data').order('created_ts', { ascending: false })
+      : Promise.resolve({ data: [] }),
     user ? sb.from('saved_promos').select('code').eq('user_id', user.id) : Promise.resolve({ data: [] })
   ]);
   [st, pr, se, od, sp].forEach((r) => check(r, 'Tải dữ liệu'));
