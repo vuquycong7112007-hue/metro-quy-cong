@@ -1,1902 +1,3491 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
-  Train,
-  Ticket,
-  MapPin,
-  ShieldCheck,
-  LogOut,
-  User,
-  CreditCard,
-  QrCode,
-  AlertTriangle,
-  CheckCircle2,
-  Clock,
-  BarChart3,
-  Plus,
-  Search,
-  RefreshCw,
-  Building2,
-  ArrowRight,
-  X,
-  Lock,
-  Mail,
-  Sparkles,
-  FileText,
-  ScanLine,
-  SlidersHorizontal,
-  GraduationCap,
-  Tag,
-  Bell,
-  Users,
-  KeyRound
+  Train, MapPin, Search, Ticket, QrCode, CreditCard, History, User,
+  Tag, HelpCircle, Info, LogIn, UserPlus, LogOut, Menu, X, ArrowRight,
+  ArrowRightLeft, Clock, ShieldCheck, CheckCircle2, XCircle, AlertTriangle,
+  Send, MessageSquare, Sparkles, ChevronDown, ChevronUp, Copy, Check,
+  Smartphone, Landmark, Wallet, Compass, Building2, PhoneCall, Mail,
+  RefreshCw, Zap, Award, Filter, Eye, Lock, AlertCircle, RotateCcw, Navigation,
+  GraduationCap, Upload, Image as ImageIcon, Trash2, IdCard,
+  LayoutDashboard, Users, Plus, Save, Banknote, Receipt
 } from 'lucide-react';
-import {
-  REMOTE,
-  getClient,
-  loadAll,
-  snapshotOf,
-  pushChanges,
-  seedIfEmpty,
-  signIn,
-  signUp,
-  fetchProfile,
-  updateProfile,
-  changePassword,
-  loadCustomers,
-  setCustomerLocked
-} from './db.js';
 
-// ============================================================================
-// INITIAL DATA & CONSTANTS - METRO QUÝ CÔNG
-// ============================================================================
+const STORAGE_KEY = 'METRO_QUY_CONG_CUSTOMER_MVP_V1';
 
-const STORAGE_KEY = 'metro_quy_cong_state_v2';
-// Mỗi trang (khách / admin) có phiên đăng nhập riêng, nhưng dùng chung dữ liệu hệ thống
-const SESSION_KEY = (mode) => `metro_quy_cong_session_${mode}`;
-
-const DEMO_CUSTOMER_UUID = '00000000-0000-0000-0000-0000000000c1';
-
-const DEMO_ACCOUNTS = [
-  {
-    id: 'u-mqc-cust-1',
-    name: 'Vũ Quý Công',
-    email: 'khachhang@metroquycong.vn',
-    password: '123456',
-    role: 'customer'
-  },
-  {
-    id: 'u-mqc-admin-1',
-    name: 'Quản trị viên Metro Quý Công',
-    email: 'admin@metroquycong.vn',
-    password: '123456',
-    role: 'admin'
-  }
-];
-
-const INITIAL_STATIONS = [
-  { id: 'MQC-ST01', name: 'Ga Quý Công Trung Tâm', line: 'Tuyến Metro Quý Công 01', hours: '05:00 - 23:30', status: 'Hoạt động' },
-  { id: 'MQC-ST02', name: 'Ga Nhà Hát Thành Phố', line: 'Tuyến Metro Quý Công 01', hours: '05:00 - 23:30', status: 'Hoạt động' },
-  { id: 'MQC-ST03', name: 'Ga Ba Son', line: 'Tuyến Metro Quý Công 01', hours: '05:00 - 23:30', status: 'Hoạt động' },
-  { id: 'MQC-ST04', name: 'Ga Công Viên Văn Thánh', line: 'Tuyến Metro Quý Công 01', hours: '05:00 - 23:30', status: 'Hoạt động' },
-  { id: 'MQC-ST05', name: 'Ga Tân Cảng', line: 'Tuyến Metro Quý Công 01', hours: '05:00 - 23:30', status: 'Hoạt động' },
-  { id: 'MQC-ST06', name: 'Ga Thảo Điền', line: 'Tuyến Metro Quý Công 01', hours: '05:00 - 23:30', status: 'Hoạt động' },
-  { id: 'MQC-ST07', name: 'Ga An Phú', line: 'Tuyến Metro Quý Công 01', hours: '05:00 - 23:30', status: 'Bảo trì' },
-  { id: 'MQC-ST08', name: 'Ga Rạch Chiếc', line: 'Tuyến Metro Quý Công 01', hours: '05:00 - 23:30', status: 'Hoạt động' },
-  { id: 'MQC-ST09', name: 'Ga Phước Long', line: 'Tuyến Metro Quý Công 01', hours: '05:00 - 23:30', status: 'Hoạt động' },
-  { id: 'MQC-ST10', name: 'Ga Bình Thái', line: 'Tuyến Metro Quý Công 01', hours: '05:00 - 23:30', status: 'Hoạt động' },
-  { id: 'MQC-ST11', name: 'Ga Thủ Đức', line: 'Tuyến Metro Quý Công 01', hours: '05:00 - 23:30', status: 'Hoạt động' },
-  { id: 'MQC-ST12', name: 'Ga Khu Công Nghệ Cao', line: 'Tuyến Metro Quý Công 01', hours: '05:00 - 23:30', status: 'Hoạt động' },
-  { id: 'MQC-ST13', name: 'Ga Đại Học Quốc Gia', line: 'Tuyến Metro Quý Công 01', hours: '05:00 - 23:30', status: 'Hoạt động' },
-  { id: 'MQC-ST14', name: 'Ga Bến Xe Suối Tiên', line: 'Tuyến Metro Quý Công 01', hours: '05:00 - 23:30', status: 'Hoạt động' }
-];
-
-
-// Đơn hàng mẫu trong 7 ngày gần nhất (sinh cố định) để biểu đồ doanh thu tính từ dữ liệu thật
-const DAY_MS = 24 * 60 * 60 * 1000;
-const formatDateTime = (ts) => {
-  const d = new Date(ts);
-  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-};
-// Không còn đơn mẫu: biểu đồ doanh thu bắt đầu từ 0 và chỉ tăng khi có khách mua vé thật.
-const INITIAL_ORDERS = [];
-
-const TICKET_TYPES = [
-  { label: 'Vé lượt', sub: '1 lần đi theo chặng' },
-  { label: 'Vé ngày', sub: 'Không giới hạn 24h' },
-  { label: 'Vé tháng', sub: '30 ngày liên tiếp' }
-];
-
-const INITIAL_PROMO_CODES = [
-  { code: 'METRO10', type: 'percent', value: 10, description: 'Giảm 10% tổng hóa đơn', active: true },
-  { code: 'QUYCONG20', type: 'percent', value: 20, description: 'Giảm 20% mừng khai trương', active: true },
-  { code: 'FREE5K', type: 'fixed', value: 5000, description: 'Giảm trực tiếp 5.000đ', active: true }
-];
-
-const PAYMENT_METHODS = ['Ví điện tử', 'QR Banking', 'Thẻ nội địa'];
-
-const UNIVERSITIES = [
-  'Trường Đại học Thăng Long',
+const VIETNAM_SCHOOLS = [
+  'Đại học Thăng Long',
+  'Đại học Quốc gia Hà Nội (ĐHQGHN)',
   'Đại học Bách khoa Hà Nội',
-  'Đại học Quốc gia Hà Nội',
-  'Trường Đại học Kinh tế Quốc dân',
-  'Trường Đại học Xây dựng Hà Nội',
-  'Trường Đại học Giao thông Vận tải',
-  'Trường Đại học Công nghiệp Hà Nội',
   'Học viện Công nghệ Bưu chính Viễn thông',
-  'Trường Đại học Thương mại',
-  'Trường Đại học Mở Hà Nội'
+  'Đại học Kiến trúc Hà Nội',
+  'Đại học Giao thông Vận tải',
+  'Đại học Thương mại',
+  'Đại học Sư phạm Hà Nội',
+  'Đại học Công nghiệp Hà Nội',
+  'Đại học Thủy lợi',
+  'Học viện Ngân hàng',
+  'Đại học Kinh tế Quốc dân',
+  'Trường THPT Chu Văn An',
+  'Trường THPT Chuyên Hà Nội - Amsterdam'
 ];
 
-// ============================================================================
-// HELPER COMPONENTS
-// ============================================================================
-
-const DAY_TICKET_MS = 24 * 60 * 60 * 1000;
-const MONTH_TICKET_MS = 30 * 24 * 60 * 60 * 1000;
-// Vé ngày: không giới hạn lượt trong 24 giờ. Vé tháng: không giới hạn lượt trong 30 ngày liên tiếp.
-const isUnlimitedTicket = (o) => Boolean(o) && (o.ticketType === 'Vé ngày' || o.ticketType === 'Vé tháng');
-const getTicketExpiryTs = (o) => {
-  if (!isUnlimitedTicket(o)) return null;
-  if (o.expiresTimestamp) return o.expiresTimestamp;
-  return (o.createdTimestamp || 0) + (o.ticketType === 'Vé ngày' ? DAY_TICKET_MS : MONTH_TICKET_MS);
+const buildDemoStudentCardSvg = (
+  fullName = 'TRẦN THỊ MINH CHÂU',
+  studentCode = 'SV20268899',
+  schoolName = 'Đại học Thăng Long'
+) => {
+  const safeName = (fullName || 'SINH VIÊN').toUpperCase().slice(0, 26);
+  const safeCode = (studentCode || 'SV20268899').toUpperCase().slice(0, 18);
+  const safeSchool = (schoolName || 'Đại học Thăng Long').toUpperCase().slice(0, 32);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="250" viewBox="0 0 420 250">
+    <defs>
+      <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#0B4F9F"/>
+        <stop offset="100%" stop-color="#059669"/>
+      </linearGradient>
+    </defs>
+    <rect width="420" height="250" rx="18" fill="url(#bg)"/>
+    <rect x="16" y="16" width="388" height="218" rx="12" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="1.5"/>
+    <text x="28" y="45" fill="#A7F3D0" font-family="Arial, sans-serif" font-size="11" font-weight="bold">THẺ SINH VIÊN ĐIỆN TỬ (DEMO)</text>
+    <text x="28" y="67" fill="#FFFFFF" font-family="Arial, sans-serif" font-size="14" font-weight="bold">${safeSchool}</text>
+    <rect x="28" y="88" width="76" height="96" rx="8" fill="#E2E8F0"/>
+    <circle cx="66" cy="122" r="18" fill="#94A3B8"/>
+    <path d="M40 172 C40 150, 92 150, 92 172" fill="#94A3B8"/>
+    <text x="120" y="110" fill="#DBEAFE" font-family="Arial, sans-serif" font-size="11">HỌ VÀ TÊN SINH VIÊN</text>
+    <text x="120" y="131" fill="#FFFFFF" font-family="Arial, sans-serif" font-size="15" font-weight="bold">${safeName}</text>
+    <text x="120" y="158" fill="#DBEAFE" font-family="Arial, sans-serif" font-size="11">MÃ SỐ SINH VIÊN (MSSV)</text>
+    <text x="120" y="179" fill="#6EE7B7" font-family="monospace" font-size="16" font-weight="bold">${safeCode}</text>
+    <text x="28" y="216" fill="#E0F2FE" font-family="Arial, sans-serif" font-size="10">Xác thực ưu đãi vé tháng HSSV • METRO QUÝ CÔNG</text>
+  </svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 };
-const isTicketExpired = (o, now) => {
-  const ts = getTicketExpiryTs(o);
-  return ts !== null && now > ts;
-};
-const formatExpiry = (ts) => {
-  const d = new Date(ts);
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${pad(d.getHours())}:${pad(d.getMinutes())} ${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
-};
 
-
-/**
- * Deterministic SVG QR Code visualizer based on ticket ID string
- */
-function TicketQRCode({ code, size = 140 }) {
-  const grid = useMemo(() => {
-    const cells = [];
-    let hash = 0;
-    for (let i = 0; i < code.length; i++) {
-      hash = (hash * 31 + code.charCodeAt(i)) % 999983;
+const INITIAL_DB = {
+  users: [
+    {
+      id: 1,
+      fullName: 'Nguyễn Văn An',
+      email: 'khachhang@metroquycong.vn',
+      phone: '0901234567',
+      passwordHash: '123456',
+      schoolName: '',
+      studentCode: '',
+      studentCardImage: '',
+      active: true,
+      createdAt: '2026-01-15T08:00:00'
+    },
+    {
+      id: 2,
+      fullName: 'Trần Thị Minh Châu',
+      email: 'sinhvien@metroquycong.vn',
+      phone: '0912345678',
+      passwordHash: '123456',
+      schoolName: 'Đại học Thăng Long',
+      studentCode: 'SV20268899',
+      studentCardImage: buildDemoStudentCardSvg(
+        'Trần Thị Minh Châu',
+        'SV20268899',
+        'Đại học Thăng Long'
+      ),
+      active: true,
+      createdAt: '2026-02-10T09:30:00'
     }
-    const dim = 11;
-    for (let r = 0; r < dim; r++) {
-      for (let c = 0; c < dim; c++) {
-        // Finder patterns in 3 corners
-        const isTopLeft = r < 3 && c < 3;
-        const isTopRight = r < 3 && c >= dim - 3;
-        const isBottomLeft = r >= dim - 3 && c < 3;
-        if (isTopLeft || isTopRight || isBottomLeft) {
-          cells.push({ r, c, active: true });
-        } else {
-          const val = (hash + r * 17 + c * 31 + r * c) % 3;
-          cells.push({ r, c, active: val === 0 });
-        }
-      }
+  ],
+  metro_lines: [
+    {
+      id: 1,
+      code: 'T2A',
+      name: 'Tuyến 2A: Cát Linh – Hà Đông – Yên Nghĩa',
+      shortName: 'Tuyến 2A (Cát Linh - Yên Nghĩa)',
+      colorHex: '#0B4F9F',
+      description: 'Tuyến đường sắt đô thị trục Tây Nam kết nối trung tâm Đống Đa qua Thanh Xuân tới cửa ngõ Hà Đông.',
+      operatingHours: '05:30 - 22:30',
+      frequencyMinutes: 6,
+      status: 'ACTIVE',
+      baseFare: 8000,
+      farePerStation: 1500
+    },
+    {
+      id: 2,
+      code: 'T3',
+      name: 'Tuyến 3: Nhổn – Cầu Giấy – Cát Linh – Ga Hà Nội',
+      shortName: 'Tuyến 3 (Nhổn - Ga Hà Nội)',
+      colorHex: '#059669',
+      description: 'Tuyến huyết mạch phía Tây kết nối cụm đại học Bắc Từ Liêm, Cầu Giấy xuyên tâm qua ga trung chuyển Cát Linh đến Ga Hà Nội.',
+      operatingHours: '05:30 - 23:00',
+      frequencyMinutes: 6,
+      status: 'ACTIVE',
+      baseFare: 8000,
+      farePerStation: 1500
+    },
+    {
+      id: 3,
+      code: 'T1',
+      name: 'Tuyến 1: Hồ Hoàn Kiếm – Ga Hà Nội – Giáp Bát',
+      shortName: 'Tuyến 1 (Hồ Hoàn Kiếm - Giáp Bát)',
+      colorHex: '#0284C7',
+      description: 'Tuyến trục Bắc Nam kết nối phố cổ Hồ Hoàn Kiếm, Ga Hà Nội với cửa ngõ phía Nam Giáp Bát.',
+      operatingHours: '05:30 - 23:00',
+      frequencyMinutes: 7,
+      status: 'ACTIVE',
+      baseFare: 8000,
+      farePerStation: 1500
     }
-    return cells;
-  }, [code]);
+  ],
+  stations: [
+    { id: 1, code: 'MQC-CL', name: 'Ga Cát Linh', district: 'Đống Đa', address: '167 Hào Nam, Ô Chợ Dừa, Đống Đa, Hà Nội', facilities: ['Thang máy', 'Bãi gửi xe thông minh', 'Trung chuyển xe buýt BRT', 'Wi-Fi miễn phí'], isInterchange: true, status: 'ACTIVE', openedYear: 2021 },
+    { id: 2, code: 'MQC-LT', name: 'Ga La Thành', district: 'Đống Đa', address: 'Đường Hoàng Cầu, Đống Đa, Hà Nội', facilities: ['Thang máy', 'Thang cuốn', 'Điểm đón xe buýt', 'Máy bán vé tự động'], isInterchange: false, status: 'ACTIVE', openedYear: 2021 },
+    { id: 3, code: 'MQC-TH', name: 'Ga Thái Hà', district: 'Đống Đa', address: 'Đường Yên Lãng, Đống Đa, Hà Nội', facilities: ['Thang máy', 'Thang cuốn', 'Khu gửi xe đạp công cộng', 'Wi-Fi miễn phí'], isInterchange: false, status: 'ACTIVE', openedYear: 2021 },
+    { id: 4, code: 'MQC-LG', name: 'Ga Láng', district: 'Đống Đa', address: 'Đường Láng, Đống Đa, Hà Nội', facilities: ['Thang máy', 'Kết nối xe buýt nội đô', 'Quầy hỗ trợ khách hàng'], isInterchange: false, status: 'ACTIVE', openedYear: 2021 },
+    { id: 5, code: 'MQC-TD', name: 'Ga Thượng Đình', district: 'Thanh Xuân', address: '275 Nguyễn Trãi, Thanh Xuân, Hà Nội', facilities: ['Thang máy', 'Trung tâm thương mại liền kề', 'Bãi đỗ xe máy'], isInterchange: false, status: 'ACTIVE', openedYear: 2021 },
+    { id: 6, code: 'MQC-VD3', name: 'Ga Vành Đai 3', district: 'Thanh Xuân', address: 'Ngã tư Khuất Duy Tiến - Nguyễn Trãi, Hà Nội', facilities: ['Thang máy', 'Kết nối tuyến buýt vành đai', 'Wi-Fi miễn phí'], isInterchange: false, status: 'ACTIVE', openedYear: 2021 },
+    { id: 7, code: 'MQC-PK', name: 'Ga Phùng Khoang', district: 'Nam Từ Liêm', address: 'Đường Trần Phú, Trung Văn, Hà Nội', facilities: ['Thang máy', 'Thang cuốn', 'Khu vực ưu tiên sinh viên'], isInterchange: false, status: 'ACTIVE', openedYear: 2021 },
+    { id: 8, code: 'MQC-VQ', name: 'Ga Văn Quán', district: 'Hà Đông', address: 'Đường Trần Phú, Văn Quán, Hà Đông, Hà Nội', facilities: ['Thang máy', 'Bãi gửi xe', 'Cửa hàng tiện lợi', 'Wi-Fi miễn phí'], isInterchange: false, status: 'ACTIVE', openedYear: 2021 },
+    { id: 9, code: 'MQC-HD', name: 'Ga Hà Đông', district: 'Hà Đông', address: 'Quang Trung, Hà Đông, Hà Nội', facilities: ['Thang máy', 'Nhà chờ rộng', 'Trung chuyển xe buýt Hà Đông'], isInterchange: false, status: 'ACTIVE', openedYear: 2021 },
+    { id: 10, code: 'MQC-YN', name: 'Ga Yên Nghĩa', district: 'Hà Đông', address: 'Bến xe Yên Nghĩa, Quốc lộ 6, Hà Đông, Hà Nội', facilities: ['Nhà ga đầu mối lớn', 'Kết nối Bến xe Yên Nghĩa', 'Bãi gửi xe 500 chỗ'], isInterchange: false, status: 'ACTIVE', openedYear: 2021 },
+    { id: 11, code: 'MQC-NH', name: 'Ga Nhổn', district: 'Bắc Từ Liêm', address: 'Quốc lộ 32, Minh Khai, Bắc Từ Liêm, Hà Nội', facilities: ['Depot trung tâm', 'Bãi đỗ xe lớn', 'Trung chuyển xe buýt phía Tây'], isInterchange: false, status: 'ACTIVE', openedYear: 2024 },
+    { id: 12, code: 'MQC-MK', name: 'Ga Minh Khai', district: 'Bắc Từ Liêm', address: 'Đường Cầu Diễn, Bắc Từ Liêm, Hà Nội', facilities: ['Thang máy', 'Thang cuốn', 'Điểm dừng xe buýt'], isInterchange: false, status: 'ACTIVE', openedYear: 2024 },
+    { id: 13, code: 'MQC-PD', name: 'Ga Phú Diễn', district: 'Bắc Từ Liêm', address: 'Đường Cầu Diễn, Phú Diễn, Hà Nội', facilities: ['Thang máy', 'Kết nối ga đường sắt Phú Diễn', 'Wi-Fi miễn phí'], isInterchange: false, status: 'ACTIVE', openedYear: 2024 },
+    { id: 14, code: 'MQC-CD', name: 'Ga Cầu Diễn', district: 'Nam Từ Liêm', address: 'Đường Hồ Tùng Mậu, Nam Từ Liêm, Hà Nội', facilities: ['Thang máy', 'Bãi gửi xe thông minh', 'Quầy vé tự động'], isInterchange: false, status: 'ACTIVE', openedYear: 2024 },
+    { id: 15, code: 'MQC-LDT', name: 'Ga Lê Đức Thọ', district: 'Nam Từ Liêm', address: 'Ngã tư Hồ Tùng Mậu - Lê Đức Thọ, Hà Nội', facilities: ['Thang máy', 'Khu vực kết nối SVĐ Mỹ Đình'], isInterchange: false, status: 'ACTIVE', openedYear: 2024 },
+    { id: 16, code: 'MQC-DHQG', name: 'Ga Đại Học Quốc Gia', district: 'Cầu Giấy', address: '144 Xuân Thủy, Cầu Giấy, Hà Nội', facilities: ['Thang máy', 'Cổng ưu tiên thẻ HSSV', 'Wi-Fi tốc độ cao'], isInterchange: false, status: 'ACTIVE', openedYear: 2024 },
+    { id: 17, code: 'MQC-CH', name: 'Ga Chùa Hà', district: 'Cầu Giấy', address: 'Đường Cầu Giấy, Cầu Giấy, Hà Nội', facilities: ['Thang máy', 'Công viên Nghĩa Đô liền kề', 'Xe đạp công cộng'], isInterchange: false, status: 'ACTIVE', openedYear: 2024 },
+    { id: 18, code: 'MQC-CG', name: 'Ga Cầu Giấy', district: 'Ba Đình', address: 'Nút giao Kim Mã - Cầu Giấy, Ba Đình, Hà Nội', facilities: ['Nhà ga trung chuyển lớn', 'Kết nối tuyến buýt nội đô'], isInterchange: false, status: 'ACTIVE', openedYear: 2024 },
+    { id: 19, code: 'MQC-GHN', name: 'Ga Hà Nội', district: 'Hoàn Kiếm', address: '120 Lê Duẩn, Cửa Nam, Hoàn Kiếm, Hà Nội', facilities: ['Ga ngầm hiện đại', 'Trung chuyển Đường sắt Quốc gia & Tuyến 1 - Tuyến 3'], isInterchange: true, status: 'ACTIVE', openedYear: 2025 },
+    { id: 20, code: 'MQC-HHK', name: 'Ga Hồ Hoàn Kiếm', district: 'Hoàn Kiếm', address: 'Đinh Tiên Hoàng, Hoàn Kiếm, Hà Nội', facilities: ['Ga ngầm trung tâm văn hóa - du lịch', 'Thang máy kính'], isInterchange: false, status: 'ACTIVE', openedYear: 2025 },
+    { id: 21, code: 'MQC-BM', name: 'Ga Bạch Mai', district: 'Hai Bà Trưng', address: 'Giải Phóng, Đống Đa, Hà Nội', facilities: ['Thang máy', 'Lối đi ưu tiên khu vực Bệnh viện Bạch Mai'], isInterchange: false, status: 'ACTIVE', openedYear: 2025 },
+    { id: 22, code: 'MQC-GB', name: 'Ga Giáp Bát', district: 'Hoàng Mai', address: '897 Giải Phóng, Hoàng Mai, Hà Nội', facilities: ['Kết nối Bến xe Giáp Bát', 'Bãi gửi xe thông minh'], isInterchange: false, status: 'ACTIVE', openedYear: 2025 }
+  ],
+  line_stations: [
+    // Tuyến 2A (id: 1)
+    { lineId: 1, stationId: 1, order: 1, distanceKm: 0.0, timeFromPrev: 0 },
+    { lineId: 1, stationId: 2, order: 2, distanceKm: 1.2, timeFromPrev: 2 },
+    { lineId: 1, stationId: 3, order: 3, distanceKm: 2.5, timeFromPrev: 3 },
+    { lineId: 1, stationId: 4, order: 4, distanceKm: 3.8, timeFromPrev: 2 },
+    { lineId: 1, stationId: 5, order: 5, distanceKm: 5.1, timeFromPrev: 3 },
+    { lineId: 1, stationId: 6, order: 6, distanceKm: 6.4, timeFromPrev: 2 },
+    { lineId: 1, stationId: 7, order: 7, distanceKm: 7.8, timeFromPrev: 3 },
+    { lineId: 1, stationId: 8, order: 8, distanceKm: 9.2, timeFromPrev: 3 },
+    { lineId: 1, stationId: 9, order: 9, distanceKm: 10.7, timeFromPrev: 3 },
+    { lineId: 1, stationId: 10, order: 10, distanceKm: 13.0, timeFromPrev: 4 },
+    // Tuyến 3 (id: 2)
+    { lineId: 2, stationId: 11, order: 1, distanceKm: 0.0, timeFromPrev: 0 },
+    { lineId: 2, stationId: 12, order: 2, distanceKm: 1.4, timeFromPrev: 3 },
+    { lineId: 2, stationId: 13, order: 3, distanceKm: 2.8, timeFromPrev: 2 },
+    { lineId: 2, stationId: 14, order: 4, distanceKm: 4.1, timeFromPrev: 3 },
+    { lineId: 2, stationId: 15, order: 5, distanceKm: 5.3, timeFromPrev: 2 },
+    { lineId: 2, stationId: 16, order: 6, distanceKm: 6.5, timeFromPrev: 2 },
+    { lineId: 2, stationId: 17, order: 7, distanceKm: 7.8, timeFromPrev: 3 },
+    { lineId: 2, stationId: 18, order: 8, distanceKm: 9.1, timeFromPrev: 2 },
+    { lineId: 2, stationId: 1, order: 9, distanceKm: 11.2, timeFromPrev: 3 },
+    { lineId: 2, stationId: 19, order: 10, distanceKm: 12.5, timeFromPrev: 3 },
+    // Tuyến 1 (id: 3)
+    { lineId: 3, stationId: 20, order: 1, distanceKm: 0.0, timeFromPrev: 0 },
+    { lineId: 3, stationId: 19, order: 2, distanceKm: 1.6, timeFromPrev: 3 },
+    { lineId: 3, stationId: 21, order: 3, distanceKm: 4.2, timeFromPrev: 4 },
+    { lineId: 3, stationId: 22, order: 4, distanceKm: 6.8, timeFromPrev: 4 }
+  ],
+  ticket_types: [
+    {
+      id: 1,
+      code: 'SINGLE',
+      name: 'Vé Lượt Tiêu Chuẩn',
+      category: 'SINGLE',
+      description: 'Sử dụng 01 lượt di chuyển giữa ga đi và ga đến đã chọn. Giá tự động tính theo khoảng cách số ga (8.000đ – 22.000đ).',
+      basePrice: 8000,
+      validityHours: 24,
+      discountPercent: 0,
+      requiresStudentId: false,
+      badgeText: 'Linh hoạt',
+      active: true
+    },
+    {
+      id: 2,
+      code: 'DAY',
+      name: 'Vé Ngày Không Giới Hạn',
+      category: 'DAY',
+      description: 'Đi lại không giới hạn số lượt trên toàn mạng lưới Metro Quý Công trong 24 giờ kể từ lúc kích hoạt.',
+      basePrice: 30000,
+      validityHours: 24,
+      discountPercent: 0,
+      requiresStudentId: false,
+      badgeText: 'Phổ biến nhất',
+      active: true
+    },
+    {
+      id: 3,
+      code: 'MONTH',
+      name: 'Vé Tháng Phổ Thông',
+      category: 'MONTH',
+      description: 'Đi lại không giới hạn trên tất cả các tuyến Metro Quý Công trong 30 ngày. Tiết kiệm tới 45% chi phí đi lại.',
+      basePrice: 200000,
+      validityHours: 720,
+      discountPercent: 0,
+      requiresStudentId: false,
+      badgeText: 'Tiết kiệm 45%',
+      active: true
+    },
+    {
+      id: 4,
+      code: 'STUDENT',
+      name: 'Vé Tháng Ưu Tiên HSSV',
+      category: 'STUDENT',
+      description: 'Ưu đãi giảm 50% dành riêng cho Học sinh - Sinh viên có thẻ HSSV hợp lệ trong 30 ngày trên toàn hệ thống.',
+      basePrice: 100000,
+      validityHours: 720,
+      discountPercent: 50,
+      requiresStudentId: true,
+      badgeText: 'Ưu đãi 50%',
+      active: true
+    }
+  ],
+  promotions: [
+    {
+      id: 1,
+      code: 'CHAOBANMOI',
+      title: 'Chào Bạn Mới Metro Quý Công',
+      description: 'Giảm ngay 10.000đ cho đơn đặt vé từ 25.000đ trở lên. Áp dụng cho tất cả hành khách.',
+      discountType: 'FIXED',
+      discountValue: 10000,
+      maxDiscountAmount: 10000,
+      minOrderAmount: 25000,
+      active: true,
+      validTo: '31/12/2027'
+    },
+    {
+      id: 2,
+      code: 'METROXANH20',
+      title: 'Sống Xanh Cùng Metro - Giảm 20%',
+      description: 'Giảm 20% tổng giá trị đơn hàng (tối đa 40.000đ) cho hóa đơn từ 30.000đ.',
+      discountType: 'PERCENT',
+      discountValue: 20,
+      maxDiscountAmount: 40000,
+      minOrderAmount: 30000,
+      active: true,
+      validTo: '31/12/2027'
+    },
+    {
+      id: 3,
+      code: 'HSSV50',
+      title: 'Tiếp Sức Đến Trường HSSV',
+      description: 'Giảm thêm 15.000đ cho đơn vé tháng ưu tiên HSSV từ 90.000đ trở lên.',
+      discountType: 'FIXED',
+      discountValue: 15000,
+      maxDiscountAmount: 15000,
+      minOrderAmount: 90000,
+      active: true,
+      validTo: '31/12/2027'
+    },
+    {
+      id: 4,
+      code: 'CUOITUAN15',
+      title: 'Vi Vu Cuối Tuần Giảm 15%',
+      description: 'Giảm 15% (tối đa 25.000đ) cho mọi đơn đặt vé từ 15.000đ.',
+      discountType: 'PERCENT',
+      discountValue: 15,
+      maxDiscountAmount: 25000,
+      minOrderAmount: 15000,
+      active: true,
+      validTo: '31/12/2027'
+    }
+  ],
+  orders: [
+    {
+      id: 1,
+      orderCode: 'MQC-ORD-20260001',
+      userId: 1,
+      ticketTypeId: 2,
+      originStationId: 1,
+      destinationStationId: 9,
+      quantity: 1,
+      unitPrice: 30000,
+      discountAmount: 10000,
+      finalAmount: 20000,
+      promoCode: 'CHAOBANMOI',
+      status: 'PAID',
+      passengerNote: 'Vé ngày trải nghiệm tuyến Cát Linh - Hà Đông',
+      studentSchool: '',
+      studentCode: '',
+      studentCardImage: '',
+      createdAt: new Date(Date.now() - 2 * 3600 * 1000).toISOString()
+    }
+  ],
+  tickets: [
+    {
+      id: 1,
+      ticketCode: 'MQC-TK-88291001',
+      qrToken: 'METROQC|MQC-TK-88291001|USER1|ACTIVE|9F8E7D6C5B4A',
+      orderId: 1,
+      userId: 1,
+      ticketTypeId: 2,
+      originStationId: 1,
+      destinationStationId: 9,
+      passengerName: 'Nguyễn Văn An',
+      studentSchool: '',
+      studentCode: '',
+      studentCardImage: '',
+      validFrom: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
+      validUntil: new Date(Date.now() + 22 * 3600 * 1000).toISOString(),
+      status: 'ACTIVE',
+      createdAt: new Date(Date.now() - 2 * 3600 * 1000).toISOString()
+    }
+  ],
+  payments: [
+    {
+      id: 1,
+      transactionCode: 'PAY-MQC-990011',
+      orderId: 1,
+      paymentMethod: 'QR_BANKING',
+      providerName: 'VietQR - Ngân hàng MB Bank',
+      amount: 20000,
+      status: 'SUCCESS',
+      failureReason: null,
+      paidAt: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
+      createdAt: new Date(Date.now() - 2 * 3600 * 1000).toISOString()
+    }
+  ],
+  support_requests: [],
+  chat_messages: [
+    {
+      id: 1,
+      sender: 'BOT',
+      content: 'Xin chào! Tôi là Trợ lý AI của METRO QUÝ CÔNG. Tôi có thể giúp bạn tra cứu lộ trình giữa 2 ga bất kỳ, tư vấn giá vé, mã khuyến mãi hoặc hướng dẫn mua vé QR. Bạn cần hỗ trợ gì hôm nay?',
+      timestamp: new Date().toISOString()
+    }
+  ]
+};
+
+// ============================================================================
+// 5. COMPONENT XÁC THỰC HỒ SƠ HỌC SINH - SINH VIÊN (CHỌN TRƯỜNG + MSSV + ẢNH THẺ)
+// ============================================================================
+function StudentVerificationFields({
+  schoolSelect,
+  setSchoolSelect,
+  customSchool,
+  setCustomSchool,
+  studentCode,
+  setStudentCode,
+  cardImage,
+  setCardImage,
+  onToast
+}) {
+  const fileInputRef = useRef(null);
+
+  const handleFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      onToast?.('error', 'Vui lòng chọn tệp hình ảnh hợp lệ (JPG, PNG, WEBP...).');
+      return;
+    }
+    if (file.size > 3 * 1024 * 1024) {
+      onToast?.('error', 'Dung lượng ảnh thẻ tối đa 3MB để đảm bảo lưu trữ mượt mà.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setCardImage(String(reader.result || ''));
+      onToast?.('success', 'Đã tải lên ảnh thẻ Học sinh - Sinh viên!');
+    };
+    reader.readAsDataURL(file);
+  };
 
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 110 110"
-      className="bg-white p-2 rounded-xl border border-slate-200 shadow-sm"
-    >
-      {grid.map((cell, idx) =>
-        cell.active ? (
-          <rect
-            key={idx}
-            x={cell.c * 10}
-            y={cell.r * 10}
-            width="9"
-            height="9"
-            rx="1.5"
-            fill="#0f172a"
+    <div className="p-4 rounded-2xl bg-emerald-50/80 border border-emerald-200 space-y-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-emerald-900 font-bold text-xs uppercase tracking-wide">
+          <GraduationCap className="w-4 h-4 text-[#059669]" />
+          Thông tin xác thực Học sinh – Sinh viên
+        </div>
+        <span className="text-[11px] font-bold bg-emerald-600 text-white px-2.5 py-0.5 rounded-full">
+          Giảm 50% vé tháng
+        </span>
+      </div>
+
+      <div>
+        <label className="block text-xs font-bold text-emerald-950 mb-1">
+          1. Trường Đại học / Học viện / THPT đang theo học *
+        </label>
+        <select
+          value={schoolSelect}
+          onChange={(e) => setSchoolSelect(e.target.value)}
+          className="w-full px-3.5 py-2.5 rounded-xl border border-emerald-300 bg-white text-sm font-medium text-slate-800 focus:outline-none focus:border-[#059669]"
+        >
+          <option value="">-- Chọn trường của bạn --</option>
+          {HANOI_SCHOOLS.map((school) => (
+            <option key={school} value={school}>
+              {school}
+            </option>
+          ))}
+          <option value="__OTHER__">Trường khác (Tự nhập tên trường)</option>
+        </select>
+
+        {schoolSelect === '__OTHER__' && (
+          <input
+            type="text"
+            value={customSchool}
+            onChange={(e) => setCustomSchool(e.target.value)}
+            placeholder="Nhập đầy đủ tên trường của bạn..."
+            className="mt-2 w-full px-3.5 py-2.5 rounded-xl border border-emerald-300 bg-white text-sm font-medium focus:outline-none focus:border-[#059669]"
           />
-        ) : null
-      )}
-    </svg>
-  );
-}
+        )}
+      </div>
 
-// Mã QR thanh toán demo: quét bằng điện thoại sẽ hiện dòng chữ giải thích (không có tiền thật).
-const DEMO_PAY_QR = ["111111101111001000101000111110100000101111111", "100000100010011101010001100000001101001000001", "101110100001101010011011000101001101001011101", "101110101001111010000110010011010001101011101", "101110101100110101001111111001110111101011101", "100000101110001101011000101010000100001000001", "111111101010101010101010101010101010101111111", "000000001101100011101000100111001100000000000", "100010111011010111011111101100111101111111001", "111001010100010100111101101001110001111111011", "011111100100100010010011000101111101001000110", "011100001100101101000010011111001111000101010", "011000110011110001101110100111111100001100000", "100111000000111100111110001011110001101010110", "000110111011010100001100001000111101011001100", "100001001010011010100000001001000010101110010", "001001101000100110100001010100101001101101110", "111011011001101100000110011000110101101001001", "101011100101111011000001001111111110000010010", "100100000010011000010011011100101110010100000", "011011111110100101101111110101111010111110001", "001110001001111101001000100001111101100011111", "010010101100001101011010100111111100101010010", "110010001000110010011000111111101111100010010", "100011111010110000111111110100111000111111100", "011010001001011111101001001001111101000101011", "011111101100000101100100000010110111000111110", "100010001000110111011000011111001110001011010", "101011101111110001001100110000101000111000000", "110000000101010101110000101001101101011101100", "010001110000010101110011001110100100010100010", "111100001010110011011110111000100100110111010", "111011101010000111101100000101101000110010001", "011011000100000001100111011000100100101100101", "000010110010000111000111101011111111100000110", "011110001010011101010010000000101111101000000", "100110110001101001011111101101001110111110011", "000000001010011111111000111000101101100011111", "111111101011010001101010110111110101101011010", "100000100100100110011000101010010111100010010", "101110101110111000111111111100101110111111101", "101110100000000011111001011001101101001100110", "101110100001011001101010101110100110010011010", "100000100110010010100111110111001111110110000", "111111101011100111001100100000101011011000101"];
+      <div>
+        <label className="block text-xs font-bold text-emerald-950 mb-1">
+          2. Mã số sinh viên / Mã thẻ học sinh *
+        </label>
+        <input
+          type="text"
+          value={studentCode}
+          onChange={(e) => setStudentCode(e.target.value.toUpperCase())}
+          placeholder="VD: SV20268899 hoặc 20245678"
+          className="w-full px-3.5 py-2.5 rounded-xl border border-emerald-300 bg-white text-sm font-mono font-bold uppercase focus:outline-none focus:border-[#059669]"
+        />
+      </div>
 
-function DemoPayQr({ size = 170 }) {
-  const n = DEMO_PAY_QR.length;
-  const q = 3; // viền trắng quanh mã
-  const d = DEMO_PAY_QR.map((row, y) =>
-    [...row.matchAll(/1+/g)].map((m) => `M${m.index + q},${y + q}h${m[0].length}v1h-${m[0].length}z`).join('')
-  ).join('');
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox={`0 0 ${n + 2 * q} ${n + 2 * q}`}
-      shapeRendering="crispEdges"
-      className="bg-white rounded-xl border border-slate-200 shadow-sm"
-    >
-      <path d={d} fill="#0f172a" />
-    </svg>
-  );
-}
+      <div>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+          <label className="block text-xs font-bold text-emerald-950">
+            3. Ảnh chụp mặt trước thẻ Sinh viên / Học sinh *
+          </label>
+          <button
+            type="button"
+            onClick={() => {
+              setCardImage(DEMO_STUDENT_CARD_SVG);
+              onToast?.('info', 'Đã nạp ảnh thẻ sinh viên mẫu để trải nghiệm.');
+            }}
+            className="text-[11px] font-bold text-[#0B4F9F] hover:underline flex items-center gap-1"
+          >
+            <IdCard className="w-3.5 h-3.5" />
+            Dùng ảnh thẻ demo mẫu
+          </button>
+        </div>
 
-/**
- * Khung mã QR thanh toán (mô phỏng): khách xem mã, rồi bấm xác nhận mới được xuất vé / thêm chuyến.
- */
-function PaymentQrBox({ code, amount, method }) {
-  return (
-    <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 flex flex-col items-center text-center gap-2">
-      <DemoPayQr size={170} />
-      <p className="text-xs text-slate-500">Quét mã QR để thanh toán (mã demo, quét bằng điện thoại sẽ hiện nội dung giải thích)</p>
-      <p className="text-xl font-extrabold text-blue-700">{amount.toLocaleString('vi-VN')}đ</p>
-      <p className="text-[11px] text-slate-500">
-        Hình thức: <b>{method}</b> • Nội dung: <b>{code}</b>
-      </p>
-      <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">
-        Bản mô phỏng, không trừ tiền thật. Bấm "Xác nhận đã thanh toán" để hoàn tất.
-      </p>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          onChange={handleFileChange}
+          className="hidden"
+        />
+
+        {cardImage ? (
+          <div className="bg-white rounded-xl p-3 border border-emerald-300 space-y-2.5">
+            <div className="relative overflow-hidden rounded-lg border border-slate-200 bg-slate-100 flex justify-center">
+              <img
+                src={cardImage}
+                alt="Ảnh thẻ sinh viên"
+                className="max-h-44 w-auto object-contain"
+              />
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-[#059669] flex items-center gap-1">
+                <CheckCircle2 className="w-3.5 h-3.5" /> Đã đính kèm ảnh thẻ hợp lệ
+              </span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#0B4F9F] text-xs font-bold transition"
+                >
+                  Đổi ảnh khác
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCardImage('');
+                    if (fileInputRef.current) fileInputRef.current.value = '';
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold flex items-center gap-1 transition"
+                >
+                  <Trash2 className="w-3 h-3" /> Xóa
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="w-full py-5 px-4 rounded-xl border-2 border-dashed border-emerald-300 bg-white hover:bg-emerald-50/50 transition flex flex-col items-center justify-center text-center gap-1.5"
+          >
+            <div className="w-10 h-10 rounded-full bg-emerald-100 text-[#059669] flex items-center justify-center">
+              <Upload className="w-5 h-5" />
+            </div>
+            <div className="text-xs font-bold text-slate-800">
+              Nhấn để tải lên ảnh thẻ HSSV từ máy tính
+            </div>
+            <div className="text-[11px] text-slate-500">
+              Hỗ trợ JPG, PNG, WEBP (tối đa 3MB) • Rõ họ tên, tên trường & mã số
+            </div>
+          </button>
+        )}
+      </div>
     </div>
   );
 }
 
-const PAYMENT_QR_SECONDS = 300; // mã QR có hiệu lực 5 phút
+// ============================================================================
+// 6. SƠ ĐỒ TUYẾN ĐƯỜNG TRỰC QUAN (ROUTE DIAGRAM)
+// ============================================================================
+function RouteDiagram({ route }) {
+  if (!route) return null;
 
-/**
- * Bước thanh toán dùng chung (mua vé và mua thêm chuyến): hiện mã QR có đếm ngược,
- * khách xác nhận để hoàn tất, hoặc gặp kịch bản không thành công (mã hết hạn, giao dịch bị từ chối).
- * Khi không thành công: không tạo đơn, không trừ tiền, không dùng mã giảm giá.
- */
-function PaymentStep({ code, amount, method, promoCode, note, onSuccess, onCancel }) {
-  const [secondsLeft, setSecondsLeft] = useState(PAYMENT_QR_SECONDS);
-  const [failReason, setFailReason] = useState(null); // null | 'expired' | 'declined'
+  return (
+    <div className="bg-slate-50 rounded-2xl p-5 border border-slate-200">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <h4 className="font-bold text-slate-800 flex items-center gap-2">
+          <Navigation className="w-4 h-4 text-[#0B4F9F]" />
+          Sơ đồ lộ trình di chuyển ({route.stopsCount} chặng ga)
+        </h4>
+        <div className="flex flex-wrap gap-2">
+          {route.lines.map((l) => (
+            <span
+              key={l.id}
+              style={{ backgroundColor: l.colorHex }}
+              className="text-xs font-bold text-white px-3 py-1 rounded-full shadow-sm"
+            >
+              {l.code}: {l.shortName}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      <div className="space-y-4">
+        {route.legs.map((leg, legIdx) => (
+          <div key={legIdx} className="bg-white rounded-xl p-4 border border-slate-200 shadow-sm">
+            <div className="flex items-center justify-between mb-3 pb-2 border-b border-slate-100">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Chặng {legIdx + 1}: <span style={{ color: leg.line.colorHex }}>{leg.line.name}</span>
+              </span>
+              <span className="text-xs font-medium text-slate-500">
+                {leg.stations.length - 1} ga • Tần suất {leg.line.frequencyMinutes} phút/chuyến
+              </span>
+            </div>
+
+            <div className="relative pl-6 space-y-3">
+              <div
+                className="absolute left-2.5 top-2 bottom-2 w-1 rounded-full"
+                style={{ backgroundColor: leg.line.colorHex }}
+              />
+              {leg.stations.map((st, idx) => {
+                const isStart = idx === 0;
+                const isEnd = idx === leg.stations.length - 1;
+                const isHub = route.transferStation && st.id === route.transferStation.id;
+                return (
+                  <div key={`${legIdx}-${st.id}`} className="relative flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <span
+                        className={`-ml-5 w-4 h-4 rounded-full border-2 flex items-center justify-center bg-white z-10 ${
+                          isStart || isEnd || isHub ? 'scale-125' : ''
+                        }`}
+                        style={{
+                          borderColor: isHub ? '#F59E0B' : leg.line.colorHex,
+                          backgroundColor: isStart || isEnd ? leg.line.colorHex : '#FFFFFF'
+                        }}
+                      />
+                      <div>
+                        <span
+                          className={`text-sm ${
+                            isStart || isEnd || isHub ? 'font-bold text-slate-900' : 'font-medium text-slate-600'
+                          }`}
+                        >
+                          {st.name}
+                        </span>
+                        <span className="text-xs text-slate-400 ml-2">({st.district})</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      {legIdx === 0 && isStart && (
+                        <span className="text-[11px] font-bold bg-blue-100 text-[#0B4F9F] px-2 py-0.5 rounded-md">
+                          Ga xuất phát
+                        </span>
+                      )}
+                      {isHub && (
+                        <span className="text-[11px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-md">
+                          Ga trung chuyển đổi tàu
+                        </span>
+                      )}
+                      {legIdx === route.legs.length - 1 && isEnd && (
+                        <span className="text-[11px] font-bold bg-emerald-100 text-[#059669] px-2 py-0.5 rounded-md">
+                          Ga đích đến
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// 6. CHATBOT AI GÓC DƯỚI BÊN PHẢI (LƯU LỊCH SỬ + TRA CỨU TUYẾN THỰC TẾ)
+// ============================================================================
+function MetroChatbotWidget({ db, onAddMessage }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [input, setInput] = useState('');
+  const [isTyping, setIsTyping] = useState(false);
+  const messagesEndRef = useRef(null);
 
   useEffect(() => {
-    if (failReason) return undefined;
-    const t = setInterval(() => setSecondsLeft((s) => Math.max(0, s - 1)), 1000);
-    return () => clearInterval(t);
-  }, [failReason]);
+    if (isOpen) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [db.chat_messages, isOpen, isTyping]);
 
-  useEffect(() => {
-    if (!failReason && secondsLeft <= 0) setFailReason('expired');
-  }, [secondsLeft, failReason]);
+  const generateSmartReply = (userText) => {
+    const q = userText.toLowerCase();
 
-  const retry = () => {
-    setSecondsLeft(PAYMENT_QR_SECONDS);
-    setFailReason(null);
+    // 1. Nhận diện hỏi lộ trình giữa 2 ga có trong DB
+    const matchedStations = db.stations.filter((s) => {
+      const shortName = s.name.replace(/^Ga\s+/i, '').toLowerCase();
+      return q.includes(shortName);
+    });
+
+    if (matchedStations.length >= 2) {
+      matchedStations.sort(
+        (a, b) =>
+          q.indexOf(a.name.replace(/^Ga\s+/i, '').toLowerCase()) -
+          q.indexOf(b.name.replace(/^Ga\s+/i, '').toLowerCase())
+      );
+      const origin = matchedStations[0];
+      const dest = matchedStations[1];
+      const route = findMetroRoute(origin.id, dest.id, db);
+      if (route) {
+        return (
+          `Lộ trình từ **${origin.name}** đến **${dest.name}**:\n` +
+          `• Tuyến: ${route.lines.map((l) => l.name).join(' ➔ ')}\n` +
+          (route.isTransfer ? `• Đổi tàu tại: **${route.transferStation.name}**\n` : '• Đi thẳng không cần đổi tàu\n') +
+          `• Số chặng: ${route.stopsCount} ga (${route.distanceKm} km)\n` +
+          `• Thời gian dự kiến: ~${route.estimatedMinutes} phút\n` +
+          `• Giá vé lượt tiêu chuẩn: **${formatCurrency(route.singleFare)}**\n` +
+          `Bạn có thể vào mục "Tra cứu tuyến" hoặc "Mua vé" để đặt vé QR ngay!`
+        );
+      }
+    }
+
+    // 2. Hỏi về giá vé
+    if (q.includes('giá vé') || q.includes('bao nhiêu tiền') || q.includes('bảng giá') || q.includes('vé tháng') || q.includes('sinh viên') || q.includes('hssv')) {
+      return (
+        `Bảng giá vé hiện hành tại **METRO QUÝ CÔNG**:\n` +
+        `1. **Vé Lượt Tiêu Chuẩn:** Từ 8.000đ – 22.000đ (tự động tính theo số ga di chuyển).\n` +
+        `2. **Vé Ngày Không Giới Hạn:** 30.000đ (đi không giới hạn trong 24 giờ).\n` +
+        `3. **Vé Tháng Phổ Thông:** 200.000đ (không giới hạn 30 ngày).\n` +
+        `4. **Vé Tháng Ưu Tiên HSSV:** 100.000đ (giảm 50% cho học sinh, sinh viên khi chọn trường, điền MSSV và tải lên ảnh thẻ HSSV).`
+      );
+    }
+
+    // 3. Hỏi về khuyến mãi / mã giảm giá
+    if (q.includes('khuyến mãi') || q.includes('mã giảm') || q.includes('voucher') || q.includes('ưu đãi')) {
+      return (
+        `Các mã khuyến mãi đang áp dụng khi đặt vé:\n` +
+        `• **CHAOBANMOI**: Giảm 10.000đ cho đơn từ 25.000đ.\n` +
+        `• **METROXANH20**: Giảm 20% (tối đa 40.000đ) cho đơn từ 30.000đ.\n` +
+        `• **HSSV50**: Giảm 15.000đ cho vé tháng HSSV từ 90.000đ.\n` +
+        `• **CUOITUAN15**: Giảm 15% (tối đa 25.000đ) cho đơn từ 15.000đ.`
+      );
+    }
+
+    // 4. Hỏi hướng dẫn đăng ký / mua vé / thanh toán QR
+    if (q.includes('mua vé') || q.includes('đặt vé') || q.includes('thanh toán') || q.includes('đăng ký') || q.includes('qr')) {
+      return (
+        `Hướng dẫn đặt vé điện tử QR trong 3 bước:\n` +
+        `• **Bước 1:** Đăng nhập tài khoản (hoặc dùng nút điền nhanh tài khoản Demo tại trang Đăng nhập).\n` +
+        `• **Bước 2:** Vào trang **Mua vé**, chọn loại vé, ga đi – ga đến và nhập mã giảm giá.\n` +
+        `• **Bước 3:** Tại trang **Thanh toán**, chọn VietQR hoặc Ví điện tử và bấm **"Xác nhận thanh toán"** để kích hoạt mã QR qua cổng soát vé.`
+      );
+    }
+
+    // 5. Hỏi giờ hoạt động / các tuyến
+    if (q.includes('giờ') || q.includes('mấy giờ') || q.includes('tuyến') || q.includes('hoạt động')) {
+      return (
+        `METRO QUÝ CÔNG vận hành từ **05:30 đến 23:00** hàng ngày (tần suất 6–7 phút/chuyến) gồm 3 tuyến:\n` +
+        `• **Tuyến 2A:** Cát Linh – Hà Đông – Yên Nghĩa (10 ga)\n` +
+        `• **Tuyến 3:** Nhổn – Cầu Giấy – Cát Linh – Ga Hà Nội (10 ga)\n` +
+        `• **Tuyến 1:** Hồ Hoàn Kiếm – Ga Hà Nội – Giáp Bát (4 ga)`
+      );
+    }
+
+    return (
+      `Tôi đã ghi nhận câu hỏi của bạn! Bạn có thể hỏi cụ thể hơn như:\n` +
+      `• *"Từ ga Nhổn đi ga Hà Đông hết bao nhiêu tiền?"*\n` +
+      `• *"Bảng giá vé tháng và vé HSSV như thế nào?"*\n` +
+      `• *"Có mã khuyến mãi nào đang áp dụng?"*\n` +
+      `• *"Hướng dẫn cách mua vé QR"*`
+    );
   };
 
-  if (failReason) {
-    return (
-      <div className="space-y-3" data-testid="payment-failed">
-        <div className="rounded-2xl bg-rose-50 border border-rose-200 p-4 text-center space-y-1.5">
-          <div className="mx-auto w-11 h-11 rounded-full bg-rose-100 flex items-center justify-center">
-            <X className="w-6 h-6 text-rose-600" />
+  const handleSend = (textToSend) => {
+    const clean = (textToSend ?? input).trim();
+    if (!clean) return;
+
+    onAddMessage('USER', clean);
+    setInput('');
+    setIsTyping(true);
+
+    setTimeout(() => {
+      const reply = generateSmartReply(clean);
+      onAddMessage('BOT', reply);
+      setIsTyping(false);
+    }, 550);
+  };
+
+  const quickPrompts = [
+    'Từ Nhổn đi Hà Đông giá bao nhiêu?',
+    'Bảng giá vé & ưu đãi HSSV',
+    'Mã khuyến mãi hiện có',
+    'Cách mua vé điện tử QR'
+  ];
+
+  return (
+    <div className="fixed bottom-5 right-5 z-40">
+      {isOpen ? (
+        <div className="w-[360px] sm:w-[400px] h-[520px] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
+          <div className="bg-gradient-to-r from-[#0B4F9F] to-[#059669] p-4 text-white flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-white/20 backdrop-blur flex items-center justify-center">
+                <Sparkles className="w-5 h-5 text-white" />
+              </div>
+              <div>
+                <h3 className="font-bold text-sm">Trợ lý AI Metro Quý Công</h3>
+                <p className="text-xs text-blue-100 flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-300 animate-pulse" />
+                  Trực tuyến • Hỗ trợ hành khách 24/7
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => setIsOpen(false)}
+              className="p-1.5 rounded-lg hover:bg-white/20 transition"
+              title="Thu gọn"
+            >
+              <X className="w-5 h-5" />
+            </button>
           </div>
-          <h4 className="text-sm font-extrabold text-rose-800">Thanh toán không thành công</h4>
-          <p className="text-xs text-rose-700">
-            {failReason === 'expired'
-              ? 'Mã QR đã hết hạn sau 5 phút mà chưa nhận được thanh toán.'
-              : 'Giao dịch bị ngân hàng từ chối (có thể do không đủ số dư hoặc bạn đã hủy trên ứng dụng).'}
-          </p>
-        </div>
-        <ul className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1 list-disc list-inside">
-          <li>Chưa có khoản tiền nào bị trừ.</li>
-          <li>Vé chưa được xuất.</li>
-          {promoCode && <li>Mã giảm giá {promoCode} chưa bị tính là đã dùng, bạn có thể dùng lại.</li>}
-        </ul>
-        <div className="grid grid-cols-2 gap-2.5">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
+
+          <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50">
+            {db.chat_messages.map((msg) => (
+              <div
+                key={msg.id}
+                className={`flex ${msg.sender === 'USER' ? 'justify-end' : 'justify-start'}`}
+              >
+                <div
+                  className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm whitespace-pre-line leading-relaxed shadow-sm ${
+                    msg.sender === 'USER'
+                      ? 'bg-[#0B4F9F] text-white rounded-br-sm'
+                      : 'bg-white text-slate-700 border border-slate-200 rounded-bl-sm'
+                  }`}
+                >
+                  {msg.content}
+                </div>
+              </div>
+            ))}
+            {isTyping && (
+              <div className="flex justify-start">
+                <div className="bg-white border border-slate-200 rounded-2xl px-4 py-2.5 text-xs text-slate-500 flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 bg-[#0B4F9F] rounded-full animate-bounce" />
+                  <span className="w-1.5 h-1.5 bg-[#059669] rounded-full animate-bounce delay-100" />
+                  <span className="w-1.5 h-1.5 bg-[#0B4F9F] rounded-full animate-bounce delay-200" />
+                  Đang tra cứu dữ liệu...
+                </div>
+              </div>
+            )}
+            <div ref={messagesEndRef} />
+          </div>
+
+          <div className="px-3 py-2 bg-white border-t border-slate-100 flex gap-1.5 overflow-x-auto">
+            {quickPrompts.map((p, idx) => (
+              <button
+                key={idx}
+                onClick={() => handleSend(p)}
+                className="shrink-0 text-xs bg-blue-50 hover:bg-blue-100 text-[#0B4F9F] font-medium px-2.5 py-1 rounded-full transition"
+              >
+                {p}
+              </button>
+            ))}
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleSend();
+            }}
+            className="p-3 bg-white border-t border-slate-200 flex items-center gap-2"
           >
-            Quay lại chỉnh đơn
+            <input
+              type="text"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder="Hỏi lộ trình, giá vé, khuyến mãi..."
+              className="flex-1 text-sm px-3.5 py-2 rounded-xl border border-slate-300 focus:outline-none focus:border-[#0B4F9F]"
+            />
+            <button
+              type="submit"
+              disabled={!input.trim() || isTyping}
+              className="p-2.5 rounded-xl bg-[#059669] hover:bg-emerald-700 disabled:opacity-40 text-white transition"
+            >
+              <Send className="w-4 h-4" />
+            </button>
+          </form>
+        </div>
+      ) : (
+        <button
+          onClick={() => setIsOpen(true)}
+          className="group flex items-center gap-3 bg-gradient-to-r from-[#0B4F9F] to-[#059669] text-white px-4 py-3.5 rounded-full shadow-xl hover:shadow-2xl hover:scale-105 transition-all"
+        >
+          <div className="relative">
+            <MessageSquare className="w-6 h-6" />
+            <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-emerald-300 rounded-full animate-ping" />
+          </div>
+          <span className="font-semibold text-sm pr-1">Hỏi AI Metro</span>
+        </button>
+      )}
+    </div>
+  );
+}
+
+// ============================================================================
+// 7. ỨNG DỤNG CHÍNH: METRO QUÝ CÔNG (GIAO DIỆN KHÁCH HÀNG)
+// ============================================================================
+// ============================================================================
+// THÀNH PHẦN BỔ SUNG (file gốc bị thiếu): hộp xác nhận + mã QR minh họa
+// ============================================================================
+function ConfirmModal({ modal, onClose }) {
+  if (!modal) return null;
+  const danger = modal.variant === 'danger';
+  return (
+    <div className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-white rounded-2xl p-6 w-full max-w-sm shadow-2xl space-y-3" onClick={(e) => e.stopPropagation()}>
+        <h3 className="text-base font-extrabold text-slate-900">{modal.title}</h3>
+        <p className="text-sm text-slate-600 leading-relaxed">{modal.message}</p>
+        <div className="flex justify-end gap-2 pt-2">
+          <button onClick={onClose} className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-sm font-bold">
+            Hủy
+          </button>
+          <button
+            onClick={() => {
+              onClose();
+              if (modal.onConfirm) modal.onConfirm();
+            }}
+            className={`px-4 py-2 rounded-xl text-white text-sm font-bold ${danger ? 'bg-rose-600 hover:bg-rose-700' : 'bg-[#0B4F9F] hover:bg-[#093f7f]'}`}
+          >
+            {modal.confirmText || 'Xác nhận'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Mã QR minh họa (demo): lưới 25x25 sinh từ chuỗi giá trị, có 3 ô định vị.
+// Không phải mã QR chuẩn ISO – chỉ dùng cho bản trình diễn.
+function UniqueQrSvg({ value = '', size = 160 }) {
+  const N = 25;
+  const cells = useMemo(() => {
+    let h = 2166136261;
+    const str = String(value);
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    const rand = () => {
+      h ^= h << 13; h >>>= 0;
+      h ^= h >>> 17;
+      h ^= h << 5; h >>>= 0;
+      return h;
+    };
+    const inFinder = (x, y) => (x < 8 && y < 8) || (x >= N - 8 && y < 8) || (x < 8 && y >= N - 8);
+    const out = [];
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (!inFinder(x, y) && rand() % 2 === 0) out.push([x, y]);
+    return out;
+  }, [value]);
+  const finder = (ox, oy) => (
+    <g key={`${ox}-${oy}`}>
+      <rect x={ox} y={oy} width="7" height="7" fill="#0f172a" />
+      <rect x={ox + 1} y={oy + 1} width="5" height="5" fill="#fff" />
+      <rect x={ox + 2} y={oy + 2} width="3" height="3" fill="#0f172a" />
+    </g>
+  );
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${N} ${N}`} shapeRendering="crispEdges" className="bg-white rounded-lg p-1">
+      <rect width={N} height={N} fill="#fff" />
+      {cells.map(([x, y]) => <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill="#0f172a" />)}
+      {finder(0, 0)}
+      {finder(N - 7, 0)}
+      {finder(0, N - 7)}
+    </svg>
+  );
+}
+
+// ============================================================================
+// TRANG QUẢN TRỊ (ADMIN) – dùng chung dữ liệu với trang khách hàng
+// Truy cập: /admin  (hoặc thêm ?admin vào địa chỉ khi chạy thử)
+// ============================================================================
+const ADMIN_ACCOUNT = { email: 'admin@metroquycong.vn', password: '123456', name: 'Quản trị viên Metro Quý Công' };
+const ADMIN_SESSION_KEY = 'METRO_QC_ADMIN_SESSION';
+
+const fmtMoney = (n) => `${Number(n || 0).toLocaleString('vi-VN')}đ`;
+const fmtTime = (iso) => {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleString('vi-VN');
+};
+const nextId = (arr) => (arr.length ? Math.max(...arr.map((x) => Number(x.id) || 0)) + 1 : 1);
+
+function AdminBadge({ tone = 'slate', children }) {
+  const map = {
+    green: 'bg-emerald-100 text-emerald-800',
+    red: 'bg-rose-100 text-rose-800',
+    amber: 'bg-amber-100 text-amber-800',
+    blue: 'bg-blue-100 text-blue-800',
+    slate: 'bg-slate-100 text-slate-700'
+  };
+  return <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${map[tone]}`}>{children}</span>;
+}
+
+function AdminPortal({ db, setDb }) {
+  const [session, setSession] = useState(() => localStorage.getItem(ADMIN_SESSION_KEY) === '1');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [tab, setTab] = useState('dashboard');
+  const [toast, setToast] = useState(null);
+  const [orderFilter, setOrderFilter] = useState('ALL');
+  const [orderQuery, setOrderQuery] = useState('');
+  const [selectedOrder, setSelectedOrder] = useState(null);
+  const [customerQuery, setCustomerQuery] = useState('');
+  const [stationQuery, setStationQuery] = useState('');
+  const [stationForm, setStationForm] = useState(null);
+  const [promoForm, setPromoForm] = useState(null);
+
+  const notify = (type, message) => {
+    setToast({ type, message });
+    setTimeout(() => setToast(null), 3500);
+  };
+
+  const userOf = (id) => db.users.find((u) => u.id === id);
+  const stationOf = (id) => db.stations.find((s) => s.id === id);
+  const typeOf = (id) => db.ticket_types.find((t) => t.id === id);
+
+  const stats = useMemo(() => {
+    const paid = db.orders.filter((o) => o.status === 'PAID');
+    return {
+      revenue: paid.reduce((s, o) => s + (o.finalAmount || 0), 0),
+      orders: db.orders.length,
+      paid: paid.length,
+      pending: db.orders.filter((o) => o.status === 'PENDING').length,
+      cancelled: db.orders.filter((o) => o.status === 'CANCELLED').length,
+      activeTickets: db.tickets.filter((t) => t.status === 'ACTIVE').length,
+      customers: db.users.length,
+      support: db.support_requests.length
+    };
+  }, [db]);
+
+  const revenueByType = useMemo(() => {
+    const m = {};
+    db.orders
+      .filter((o) => o.status === 'PAID')
+      .forEach((o) => {
+        const name = typeOf(o.ticketTypeId)?.name || 'Khác';
+        m[name] = (m[name] || 0) + (o.finalAmount || 0);
+      });
+    return Object.entries(m).sort((a, b) => b[1] - a[1]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [db]);
+
+  const login = (e) => {
+    e.preventDefault();
+    if (email.trim().toLowerCase() === ADMIN_ACCOUNT.email && password === ADMIN_ACCOUNT.password) {
+      localStorage.setItem(ADMIN_SESSION_KEY, '1');
+      setSession(true);
+      setPassword('');
+    } else {
+      notify('error', 'Sai email hoặc mật khẩu quản trị.');
+    }
+  };
+  const logout = () => {
+    localStorage.removeItem(ADMIN_SESSION_KEY);
+    setSession(false);
+  };
+
+  const Toast = () =>
+    toast ? (
+      <div
+        className={`fixed top-4 right-4 z-50 px-4 py-3 rounded-xl shadow-lg border text-sm font-semibold bg-white ${
+          toast.type === 'error' ? 'border-rose-300 text-rose-800' : 'border-emerald-300 text-emerald-800'
+        }`}
+      >
+        {toast.message}
+      </div>
+    ) : null;
+
+  // ---------- Đăng nhập ----------
+  if (!session) {
+    return (
+      <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4 font-sans">
+        <Toast />
+        <form onSubmit={login} className="w-full max-w-sm bg-white rounded-3xl p-8 shadow-2xl space-y-4">
+          <div className="text-center">
+            <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center mx-auto mb-3">
+              <ShieldCheck className="w-6 h-6" />
+            </div>
+            <h1 className="text-xl font-extrabold text-slate-900">METRO QUÝ CÔNG • Admin</h1>
+            <p className="text-xs text-slate-500 mt-1">Đăng nhập khu vực quản trị hệ thống bán vé</p>
+          </div>
+          <input
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="admin@metroquycong.vn"
+            className="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
+            required
+          />
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Mật khẩu"
+            className="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm"
+            required
+          />
+          <button className="w-full py-2.5 rounded-xl bg-[#0B4F9F] hover:bg-[#093f7f] text-white font-bold text-sm">
+            Đăng nhập quản trị
           </button>
           <button
             type="button"
-            onClick={retry}
-            className="py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow"
+            onClick={() => {
+              setEmail(ADMIN_ACCOUNT.email);
+              setPassword(ADMIN_ACCOUNT.password);
+            }}
+            className="w-full py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold"
           >
-            Thử lại
+            Điền tài khoản Admin mẫu
           </button>
-        </div>
+          <a href="/" className="block text-center text-xs text-[#0B4F9F] font-semibold">
+            ← Về trang khách hàng
+          </a>
+        </form>
       </div>
     );
   }
 
-  const mm = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
-  const ss = String(secondsLeft % 60).padStart(2, '0');
-  return (
-    <div className="space-y-4">
-      <PaymentQrBox code={code} amount={amount} method={method} />
-      <p className="text-center text-xs font-bold text-slate-600" data-testid="payment-countdown">
-        Mã QR hết hạn sau <span className={secondsLeft <= 30 ? 'text-rose-600' : 'text-blue-700'}>{mm}:{ss}</span>
-      </p>
-      {note}
-      <div className="grid grid-cols-2 gap-2.5">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
-        >
-          Hủy
-        </button>
-        <button
-          type="button"
-          onClick={onSuccess}
-          className="py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow"
-        >
-          Xác nhận đã thanh toán
-        </button>
-      </div>
-      <button
-        type="button"
-        onClick={() => setFailReason('declined')}
-        className="w-full text-[11px] font-bold text-rose-600 hover:underline"
-      >
-        Mô phỏng: thanh toán không thành công
-      </button>
-    </div>
-  );
-}
+  // ---------- Hành động ----------
+  const cancelOrder = (o, refund) => {
+    if (!window.confirm(refund ? `Hoàn tiền & hủy đơn ${o.orderCode}?` : `Hủy đơn ${o.orderCode}?`)) return;
+    setDb((prev) => ({
+      ...prev,
+      orders: prev.orders.map((x) => (x.id === o.id ? { ...x, status: 'CANCELLED' } : x)),
+      tickets: prev.tickets.map((t) => (t.orderId === o.id ? { ...t, status: 'CANCELLED' } : t)),
+      payments: refund
+        ? prev.payments.map((p) => (p.orderId === o.id && p.status === 'SUCCESS' ? { ...p, status: 'REFUNDED' } : p))
+        : prev.payments
+    }));
+    setSelectedOrder(null);
+    notify('ok', refund ? 'Đã hoàn tiền và hủy đơn.' : 'Đã hủy đơn.');
+  };
+  const setTicketStatus = (t, status) => {
+    setDb((prev) => ({ ...prev, tickets: prev.tickets.map((x) => (x.id === t.id ? { ...x, status } : x)) }));
+    notify('ok', `Đã đổi trạng thái vé ${t.ticketCode}.`);
+  };
+  const toggleCustomer = (u) => {
+    setDb((prev) => ({
+      ...prev,
+      users: prev.users.map((x) => (x.id === u.id ? { ...x, active: x.active === false } : x))
+    }));
+    notify('ok', u.active === false ? 'Đã mở khóa tài khoản.' : 'Đã khóa tài khoản.');
+  };
+  const resetPassword = (u) => {
+    if (!window.confirm(`Đặt lại mật khẩu của ${u.fullName} về 123456?`)) return;
+    setDb((prev) => ({ ...prev, users: prev.users.map((x) => (x.id === u.id ? { ...x, passwordHash: '123456' } : x)) }));
+    notify('ok', 'Đã đặt lại mật khẩu về 123456.');
+  };
+  const saveStation = (e) => {
+    e.preventDefault();
+    const f = stationForm;
+    if (!f.name.trim() || !f.code.trim()) return notify('error', 'Nhập mã ga và tên ga.');
+    setDb((prev) => {
+      if (f.id) return { ...prev, stations: prev.stations.map((s) => (s.id === f.id ? { ...s, ...f } : s)) };
+      return {
+        ...prev,
+        stations: [
+          ...prev.stations,
+          { ...f, id: nextId(prev.stations), facilities: [], isInterchange: false, openedYear: new Date().getFullYear() }
+        ]
+      };
+    });
+    setStationForm(null);
+    notify('ok', 'Đã lưu nhà ga.');
+  };
+  const toggleStation = (s) => {
+    setDb((prev) => ({
+      ...prev,
+      stations: prev.stations.map((x) => (x.id === s.id ? { ...x, status: x.status === 'ACTIVE' ? 'MAINTENANCE' : 'ACTIVE' } : x))
+    }));
+  };
+  const updateLine = (id, patch) =>
+    setDb((prev) => ({ ...prev, metro_lines: prev.metro_lines.map((l) => (l.id === id ? { ...l, ...patch } : l)) }));
+  const updateType = (id, patch) =>
+    setDb((prev) => ({ ...prev, ticket_types: prev.ticket_types.map((t) => (t.id === id ? { ...t, ...patch } : t)) }));
+  const savePromo = (e) => {
+    e.preventDefault();
+    const f = { ...promoForm, code: promoForm.code.trim().toUpperCase() };
+    if (!f.code || !f.title.trim()) return notify('error', 'Nhập mã và tiêu đề khuyến mãi.');
+    if (!f.id && db.promotions.some((p) => p.code === f.code)) return notify('error', 'Mã khuyến mãi đã tồn tại.');
+    f.discountValue = Number(f.discountValue) || 0;
+    f.maxDiscountAmount = Number(f.maxDiscountAmount) || 0;
+    f.minOrderAmount = Number(f.minOrderAmount) || 0;
+    setDb((prev) =>
+      f.id
+        ? { ...prev, promotions: prev.promotions.map((p) => (p.id === f.id ? { ...p, ...f } : p)) }
+        : { ...prev, promotions: [...prev.promotions, { ...f, id: nextId(prev.promotions) }] }
+    );
+    setPromoForm(null);
+    notify('ok', 'Đã lưu khuyến mãi.');
+  };
+  const deletePromo = (p) => {
+    if (!window.confirm(`Xóa mã ${p.code}?`)) return;
+    setDb((prev) => ({ ...prev, promotions: prev.promotions.filter((x) => x.id !== p.id) }));
+  };
+  const deleteSupport = (id) =>
+    setDb((prev) => ({ ...prev, support_requests: prev.support_requests.filter((x) => x.id !== id) }));
 
-// ============================================================================
-// TRANG CHỦ (chỉ web khách hàng, hiện trước màn hình đăng nhập)
-// ============================================================================
-function LandingPage({ onLogin, onRegister }) {
-  const features = [
-    {
-      icon: Ticket,
-      title: 'Đặt vé trực tuyến',
-      text: 'Chọn ga đi, ga đến và loại vé, hệ thống tự tính giá và áp mã giảm giá.'
-    },
-    {
-      icon: QrCode,
-      title: 'Vé điện tử có mã QR',
-      text: 'Vé nằm sẵn trong mục "Vé của tôi", có mã QR để quét khi qua cổng ga.'
-    },
-    {
-      icon: RefreshCw,
-      title: 'Hoàn vé theo quy định',
-      text: 'Hoàn vé ngay trên web, có đếm ngược thời gian còn lại được hoàn.'
-    }
+  const statusTone = (s) =>
+    ({ PAID: 'green', ACTIVE: 'green', SUCCESS: 'green', PENDING: 'amber', PENDING_PAYMENT: 'amber', CANCELLED: 'red', REFUNDED: 'red', FAILED: 'red', MAINTENANCE: 'amber' }[s] || 'slate');
+
+  const orders = db.orders
+    .filter((o) => orderFilter === 'ALL' || o.status === orderFilter)
+    .filter((o) => {
+      const q = orderQuery.trim().toLowerCase();
+      if (!q) return true;
+      return o.orderCode.toLowerCase().includes(q) || (userOf(o.userId)?.fullName || '').toLowerCase().includes(q);
+    })
+    .slice()
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+
+  const tabs = [
+    { id: 'dashboard', label: 'Tổng quan', icon: LayoutDashboard },
+    { id: 'orders', label: 'Đơn hàng', icon: Receipt },
+    { id: 'tickets', label: 'Vé', icon: Ticket },
+    { id: 'stations', label: 'Nhà ga', icon: Building2 },
+    { id: 'fares', label: 'Giá vé & tuyến', icon: Banknote },
+    { id: 'promos', label: 'Khuyến mãi', icon: Tag },
+    { id: 'customers', label: 'Khách hàng', icon: Users },
+    { id: 'support', label: 'Hỗ trợ', icon: MessageSquare }
   ];
-  const tickets = [
-    { name: 'Vé lượt', refund: 'Hoàn trong 15 phút kể từ lúc mua', note: 'Đi một chuyến giữa hai ga' },
-    { name: 'Vé ngày', refund: 'Hoàn trong 24 giờ kể từ lúc mua', note: 'Đi không giới hạn trong ngày' },
-    {
-      name: 'Vé tháng',
-      refund: 'Hoàn trong 3 ngày kể từ lúc mua',
-      note: '200.000đ; sinh viên chỉ 100.000đ'
-    }
-  ];
-  const steps = [
-    'Đăng ký hoặc đăng nhập tài khoản',
-    'Chọn ga đi, ga đến, loại vé và nhập mã giảm giá',
-    'Thanh toán và nhận vé QR trong "Vé của tôi"'
-  ];
+
+  const inputCls = 'border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm w-full';
+  const card = 'bg-white rounded-2xl border border-slate-200 shadow-sm';
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 font-sans">
+      <Toast />
       <header className="bg-slate-900 text-white">
-        <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-teal-500 flex items-center justify-center">
-              <Train className="w-5 h-5 text-white" />
-            </div>
-            <span className="font-extrabold tracking-tight">
-              Metro <span className="text-teal-400">Quý Công</span>
-            </span>
+        <div className="max-w-7xl mx-auto px-4 h-14 flex items-center justify-between">
+          <div className="font-extrabold text-sm tracking-wide">
+            METRO QUÝ CÔNG <span className="text-amber-400">• Admin</span>
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onLogin}
-              className="px-4 py-2 rounded-xl text-sm font-bold text-white hover:bg-white/10 transition-all"
-            >
-              Đăng nhập
-            </button>
-            <button
-              type="button"
-              onClick={onRegister}
-              className="px-4 py-2 rounded-xl text-sm font-bold bg-blue-600 hover:bg-blue-700 text-white transition-all"
-            >
-              Đăng ký
+          <div className="flex items-center gap-3 text-xs">
+            <a href="/" className="text-slate-300 hover:text-white">Trang khách hàng</a>
+            <button onClick={logout} className="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 font-semibold flex items-center gap-1.5">
+              <LogOut className="w-3.5 h-3.5" /> Đăng xuất
             </button>
           </div>
         </div>
       </header>
 
-      <section className="bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-950 text-white">
-        <div className="max-w-5xl mx-auto px-4 py-16 sm:py-24 text-center">
-          <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight leading-tight">
-            Mua vé tàu điện Metro
-            <br />
-            <span className="text-teal-400">nhanh, gọn, ngay trên web</span>
-          </h1>
-          <p className="mt-5 text-slate-300 text-sm sm:text-base max-w-2xl mx-auto">
-            Chọn ga, chọn loại vé, nhận vé QR và hoàn vé khi cần. Không phải xếp hàng tại quầy.
-          </p>
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-            <button
-              type="button"
-              onClick={onRegister}
-              className="px-6 py-3 rounded-2xl bg-teal-500 hover:bg-teal-600 text-slate-900 font-extrabold text-sm shadow-lg flex items-center gap-2 transition-all"
-            >
-              Đặt vé ngay <ArrowRight className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={onLogin}
-              className="px-6 py-3 rounded-2xl border border-white/30 hover:bg-white/10 font-bold text-sm transition-all"
-            >
-              Tôi đã có tài khoản
-            </button>
-          </div>
-        </div>
-      </section>
+      <div className="max-w-7xl mx-auto px-4 py-6 space-y-5">
+        <nav className="flex flex-wrap gap-2">
+          {tabs.map((t) => {
+            const Icon = t.icon;
+            return (
+              <button
+                key={t.id}
+                onClick={() => setTab(t.id)}
+                className={`px-3.5 py-2 rounded-xl text-sm font-bold flex items-center gap-2 ${
+                  tab === t.id ? 'bg-[#0B4F9F] text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <Icon className="w-4 h-4" /> {t.label}
+              </button>
+            );
+          })}
+        </nav>
 
-      <section className="max-w-5xl mx-auto px-4 py-12">
-        <h2 className="text-xl sm:text-2xl font-extrabold text-center">Tính năng chính</h2>
-        <div className="mt-6 grid gap-4 sm:grid-cols-3">
-          {features.map((f) => (
-            <div key={f.title} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-              <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center">
-                <f.icon className="w-5 h-5" />
-              </div>
-              <h3 className="mt-3 font-bold">{f.title}</h3>
-              <p className="mt-1 text-sm text-slate-600">{f.text}</p>
+        {/* TỔNG QUAN */}
+        {tab === 'dashboard' && (
+          <div className="space-y-5">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              {[
+                ['Doanh thu (đơn đã thanh toán)', fmtMoney(stats.revenue), 'text-emerald-700'],
+                ['Tổng đơn hàng', stats.orders, 'text-slate-900'],
+                ['Chờ thanh toán', stats.pending, 'text-amber-600'],
+                ['Đơn đã hủy', stats.cancelled, 'text-rose-600'],
+                ['Vé đang hiệu lực', stats.activeTickets, 'text-[#0B4F9F]'],
+                ['Khách hàng', stats.customers, 'text-slate-900'],
+                ['Đơn đã thanh toán', stats.paid, 'text-emerald-700'],
+                ['Yêu cầu hỗ trợ', stats.support, 'text-slate-900']
+              ].map(([l, v, c]) => (
+                <div key={l} className={`${card} p-4`}>
+                  <div className="text-[11px] font-semibold text-slate-500">{l}</div>
+                  <div className={`text-2xl font-extrabold mt-1 ${c}`}>{v}</div>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-      </section>
+            <div className="grid lg:grid-cols-2 gap-5">
+              <div className={`${card} p-5`}>
+                <h3 className="font-bold text-sm mb-3">Doanh thu theo loại vé</h3>
+                {revenueByType.length === 0 && <p className="text-xs text-slate-500">Chưa có doanh thu.</p>}
+                {revenueByType.map(([name, v]) => (
+                  <div key={name} className="mb-2.5">
+                    <div className="flex justify-between text-xs mb-1">
+                      <span>{name}</span>
+                      <span className="font-bold">{fmtMoney(v)}</span>
+                    </div>
+                    <div className="h-2 bg-slate-100 rounded-full">
+                      <div className="h-2 bg-[#0B4F9F] rounded-full" style={{ width: `${Math.max(4, (v / (revenueByType[0][1] || 1)) * 100)}%` }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className={`${card} p-5`}>
+                <h3 className="font-bold text-sm mb-3">Đơn hàng gần đây</h3>
+                <div className="space-y-2">
+                  {orders.slice(0, 6).map((o) => (
+                    <div key={o.id} className="flex items-center justify-between text-xs border-b border-slate-100 pb-2">
+                      <div>
+                        <div className="font-bold">{o.orderCode}</div>
+                        <div className="text-slate-500">{userOf(o.userId)?.fullName || '—'} • {fmtTime(o.createdAt)}</div>
+                      </div>
+                      <div className="text-right">
+                        <div className="font-bold">{fmtMoney(o.finalAmount)}</div>
+                        <AdminBadge tone={statusTone(o.status)}>{o.status}</AdminBadge>
+                      </div>
+                    </div>
+                  ))}
+                  {orders.length === 0 && <p className="text-xs text-slate-500">Chưa có đơn hàng.</p>}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
-      <section className="bg-white border-y border-slate-200">
-        <div className="max-w-5xl mx-auto px-4 py-12">
-          <h2 className="text-xl sm:text-2xl font-extrabold text-center">Các loại vé và chính sách hoàn vé</h2>
-          <div className="mt-6 grid gap-4 sm:grid-cols-3">
-            {tickets.map((t) => (
-              <div key={t.name} className="rounded-2xl border border-slate-200 p-5">
-                <h3 className="font-extrabold text-blue-700">{t.name}</h3>
-                <p className="mt-1 text-sm text-slate-600">{t.note}</p>
-                <p className="mt-3 text-xs font-semibold text-teal-700 flex items-center gap-1.5">
-                  <Clock className="w-3.5 h-3.5" /> {t.refund}
-                </p>
+        {/* ĐƠN HÀNG */}
+        {tab === 'orders' && (
+          <div className={`${card} p-5 space-y-4`}>
+            <div className="flex flex-wrap gap-2 items-center">
+              <input value={orderQuery} onChange={(e) => setOrderQuery(e.target.value)} placeholder="Tìm mã đơn / tên khách" className={`${inputCls} max-w-xs`} />
+              {['ALL', 'PAID', 'PENDING', 'CANCELLED'].map((s) => (
+                <button key={s} onClick={() => setOrderFilter(s)} className={`px-3 py-1.5 rounded-lg text-xs font-bold ${orderFilter === s ? 'bg-[#0B4F9F] text-white' : 'bg-slate-100'}`}>
+                  {s === 'ALL' ? 'Tất cả' : s}
+                </button>
+              ))}
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="text-left text-slate-500 border-b">
+                    <th className="py-2">Mã đơn</th><th>Khách hàng</th><th>Loại vé</th><th>SL</th><th>Thành tiền</th><th>Trạng thái</th><th>Thời gian</th><th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {orders.map((o) => (
+                    <tr key={o.id} className="border-b border-slate-100">
+                      <td className="py-2 font-bold">{o.orderCode}</td>
+                      <td>{userOf(o.userId)?.fullName || '—'}</td>
+                      <td>{typeOf(o.ticketTypeId)?.name || '—'}</td>
+                      <td>{o.quantity}</td>
+                      <td className="font-bold">{fmtMoney(o.finalAmount)}</td>
+                      <td><AdminBadge tone={statusTone(o.status)}>{o.status}</AdminBadge></td>
+                      <td>{fmtTime(o.createdAt)}</td>
+                      <td><button onClick={() => setSelectedOrder(o)} className="text-[#0B4F9F] font-bold">Chi tiết</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {orders.length === 0 && <p className="text-xs text-slate-500 py-4">Không có đơn phù hợp.</p>}
+            </div>
+          </div>
+        )}
+
+        {/* VÉ */}
+        {tab === 'tickets' && (
+          <div className={`${card} p-5 overflow-x-auto`}>
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="text-left text-slate-500 border-b"><th className="py-2">Mã vé</th><th>Hành khách</th><th>Hành trình</th><th>Hiệu lực đến</th><th>Trạng thái</th><th /></tr>
+              </thead>
+              <tbody>
+                {db.tickets.map((t) => (
+                  <tr key={t.id} className="border-b border-slate-100">
+                    <td className="py-2 font-bold">{t.ticketCode}</td>
+                    <td>{t.passengerName}</td>
+                    <td>{stationOf(t.originStationId)?.name} → {stationOf(t.destinationStationId)?.name}</td>
+                    <td>{fmtTime(t.validUntil)}</td>
+                    <td><AdminBadge tone={statusTone(t.status)}>{t.status}</AdminBadge></td>
+                    <td className="space-x-2">
+                      {t.status === 'ACTIVE' && <button onClick={() => setTicketStatus(t, 'CANCELLED')} className="text-rose-600 font-bold">Vô hiệu</button>}
+                      {t.status === 'CANCELLED' && <button onClick={() => setTicketStatus(t, 'ACTIVE')} className="text-emerald-700 font-bold">Kích hoạt lại</button>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {db.tickets.length === 0 && <p className="text-xs text-slate-500 py-4">Chưa có vé.</p>}
+          </div>
+        )}
+
+        {/* NHÀ GA */}
+        {tab === 'stations' && (
+          <div className={`${card} p-5 space-y-4`}>
+            <div className="flex flex-wrap gap-2 justify-between">
+              <input value={stationQuery} onChange={(e) => setStationQuery(e.target.value)} placeholder="Tìm nhà ga" className={`${inputCls} max-w-xs`} />
+              <button onClick={() => setStationForm({ code: '', name: '', district: '', address: '', status: 'ACTIVE' })} className="px-3 py-1.5 rounded-lg bg-[#059669] text-white text-xs font-bold flex items-center gap-1.5">
+                <Plus className="w-4 h-4" /> Thêm nhà ga
+              </button>
+            </div>
+            <table className="w-full text-xs">
+              <thead><tr className="text-left text-slate-500 border-b"><th className="py-2">Mã</th><th>Tên ga</th><th>Quận</th><th>Trạng thái</th><th /></tr></thead>
+              <tbody>
+                {db.stations
+                  .filter((s) => s.name.toLowerCase().includes(stationQuery.trim().toLowerCase()))
+                  .map((s) => (
+                    <tr key={s.id} className="border-b border-slate-100">
+                      <td className="py-2 font-bold">{s.code}</td><td>{s.name}</td><td>{s.district}</td>
+                      <td><AdminBadge tone={statusTone(s.status)}>{s.status === 'ACTIVE' ? 'Hoạt động' : 'Bảo trì'}</AdminBadge></td>
+                      <td className="space-x-3">
+                        <button onClick={() => setStationForm({ ...s })} className="text-[#0B4F9F] font-bold">Sửa</button>
+                        <button onClick={() => toggleStation(s)} className="text-amber-700 font-bold">{s.status === 'ACTIVE' ? 'Đóng ga' : 'Mở lại'}</button>
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* GIÁ VÉ & TUYẾN */}
+        {tab === 'fares' && (
+          <div className="grid lg:grid-cols-2 gap-5">
+            <div className={`${card} p-5 space-y-3`}>
+              <h3 className="font-bold text-sm">Các tuyến (giá cơ bản & theo ga)</h3>
+              {db.metro_lines.map((l) => (
+                <div key={l.id} className="border border-slate-200 rounded-xl p-3 space-y-2">
+                  <div className="font-bold text-sm">{l.shortName}</div>
+                  <div className="grid grid-cols-3 gap-2 text-xs">
+                    <label>Giá cơ bản<input type="number" className={inputCls} value={l.baseFare} onChange={(e) => updateLine(l.id, { baseFare: Number(e.target.value) })} /></label>
+                    <label>Giá/ga<input type="number" className={inputCls} value={l.farePerStation} onChange={(e) => updateLine(l.id, { farePerStation: Number(e.target.value) })} /></label>
+                    <label>Trạng thái
+                      <select className={inputCls} value={l.status} onChange={(e) => updateLine(l.id, { status: e.target.value })}>
+                        <option value="ACTIVE">Hoạt động</option><option value="MAINTENANCE">Bảo trì</option>
+                      </select>
+                    </label>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className={`${card} p-5 space-y-3`}>
+              <h3 className="font-bold text-sm">Loại vé</h3>
+              {db.ticket_types.map((t) => (
+                <div key={t.id} className="border border-slate-200 rounded-xl p-3 space-y-2">
+                  <div className="font-bold text-sm">{t.name}</div>
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <label>Giá (đ)<input type="number" className={inputCls} value={t.basePrice} onChange={(e) => updateType(t.id, { basePrice: Number(e.target.value) })} /></label>
+                    <label className="flex items-end gap-2 pb-1.5">
+                      <input type="checkbox" checked={t.active !== false} onChange={(e) => updateType(t.id, { active: e.target.checked })} /> Đang bán
+                    </label>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* KHUYẾN MÃI */}
+        {tab === 'promos' && (
+          <div className={`${card} p-5 space-y-4`}>
+            <div className="flex justify-end">
+              <button
+                onClick={() => setPromoForm({ code: '', title: '', description: '', discountType: 'FIXED', discountValue: 10000, maxDiscountAmount: 10000, minOrderAmount: 0, active: true, validTo: '31/12/2027' })}
+                className="px-3 py-1.5 rounded-lg bg-[#059669] text-white text-xs font-bold flex items-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" /> Thêm mã
+              </button>
+            </div>
+            <table className="w-full text-xs">
+              <thead><tr className="text-left text-slate-500 border-b"><th className="py-2">Mã</th><th>Tiêu đề</th><th>Giảm</th><th>Đơn tối thiểu</th><th>Trạng thái</th><th /></tr></thead>
+              <tbody>
+                {db.promotions.map((p) => (
+                  <tr key={p.id} className="border-b border-slate-100">
+                    <td className="py-2 font-bold">{p.code}</td><td>{p.title}</td>
+                    <td>{p.discountType === 'PERCENT' ? `${p.discountValue}% (tối đa ${fmtMoney(p.maxDiscountAmount)})` : fmtMoney(p.discountValue)}</td>
+                    <td>{fmtMoney(p.minOrderAmount)}</td>
+                    <td><AdminBadge tone={p.active ? 'green' : 'slate'}>{p.active ? 'Đang chạy' : 'Tạm dừng'}</AdminBadge></td>
+                    <td className="space-x-3">
+                      <button onClick={() => setPromoForm({ ...p })} className="text-[#0B4F9F] font-bold">Sửa</button>
+                      <button onClick={() => setDb((prev) => ({ ...prev, promotions: prev.promotions.map((x) => (x.id === p.id ? { ...x, active: !x.active } : x)) }))} className="text-amber-700 font-bold">{p.active ? 'Tạm dừng' : 'Bật'}</button>
+                      <button onClick={() => deletePromo(p)} className="text-rose-600 font-bold">Xóa</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* KHÁCH HÀNG */}
+        {tab === 'customers' && (
+          <div className={`${card} p-5 space-y-4`}>
+            <input value={customerQuery} onChange={(e) => setCustomerQuery(e.target.value)} placeholder="Tìm tên / email / SĐT" className={`${inputCls} max-w-xs`} />
+            <table className="w-full text-xs">
+              <thead><tr className="text-left text-slate-500 border-b"><th className="py-2">Họ tên</th><th>Email</th><th>SĐT</th><th>Trường</th><th>Đơn</th><th>Trạng thái</th><th /></tr></thead>
+              <tbody>
+                {db.users
+                  .filter((u) => `${u.fullName} ${u.email} ${u.phone}`.toLowerCase().includes(customerQuery.trim().toLowerCase()))
+                  .map((u) => (
+                    <tr key={u.id} className="border-b border-slate-100">
+                      <td className="py-2 font-bold">{u.fullName}</td><td>{u.email}</td><td>{u.phone}</td><td>{u.schoolName || '—'}</td>
+                      <td>{db.orders.filter((o) => o.userId === u.id).length}</td>
+                      <td><AdminBadge tone={u.active === false ? 'red' : 'green'}>{u.active === false ? 'Đã khóa' : 'Hoạt động'}</AdminBadge></td>
+                      <td className="space-x-3">
+                        <button onClick={() => toggleCustomer(u)} className="text-amber-700 font-bold">{u.active === false ? 'Mở khóa' : 'Khóa'}</button>
+                        <button onClick={() => resetPassword(u)} className="text-[#0B4F9F] font-bold">Đặt lại MK</button>
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* HỖ TRỢ */}
+        {tab === 'support' && (
+          <div className={`${card} p-5 space-y-3`}>
+            {db.support_requests.length === 0 && <p className="text-xs text-slate-500">Chưa có yêu cầu hỗ trợ.</p>}
+            {db.support_requests.map((r) => (
+              <div key={r.id} className="border border-slate-200 rounded-xl p-3 text-xs flex justify-between gap-3">
+                <div>
+                  <div className="font-bold">{r.topic} — {r.fullName} ({r.contact})</div>
+                  <p className="text-slate-600 mt-1">{r.message}</p>
+                  <div className="text-slate-400 mt-1">{fmtTime(r.createdAt)}</div>
+                </div>
+                <button onClick={() => deleteSupport(r.id)} className="text-rose-600 font-bold shrink-0">Đã xử lý</button>
               </div>
             ))}
           </div>
-          <p className="mt-4 text-xs text-slate-500 text-center">
-            Vé chỉ được hoàn khi chưa quét qua cổng ga.
-          </p>
-        </div>
-      </section>
+        )}
+      </div>
 
-      <section className="max-w-5xl mx-auto px-4 py-12">
-        <h2 className="text-xl sm:text-2xl font-extrabold text-center">Cách mua vé</h2>
-        <ol className="mt-6 grid gap-4 sm:grid-cols-3">
-          {steps.map((text, i) => (
-            <li key={text} className="bg-white rounded-2xl border border-slate-200 p-5 flex gap-3">
-              <span className="w-8 h-8 shrink-0 rounded-full bg-slate-900 text-white font-extrabold text-sm flex items-center justify-center">
-                {i + 1}
-              </span>
-              <span className="text-sm text-slate-700">{text}</span>
-            </li>
-          ))}
-        </ol>
-      </section>
+      {/* Chi tiết đơn */}
+      {selectedOrder && (() => {
+        const o = db.orders.find((x) => x.id === selectedOrder.id) || selectedOrder;
+        const pay = db.payments.find((p) => p.orderId === o.id);
+        return (
+          <div className="fixed inset-0 z-40 bg-black/50 flex items-center justify-center p-4" onClick={() => setSelectedOrder(null)}>
+            <div className="bg-white rounded-2xl p-6 w-full max-w-md space-y-2 text-sm" onClick={(e) => e.stopPropagation()}>
+              <h3 className="font-extrabold">{o.orderCode}</h3>
+              <div>Khách: <b>{userOf(o.userId)?.fullName}</b></div>
+              <div>Vé: <b>{typeOf(o.ticketTypeId)?.name}</b> × {o.quantity}</div>
+              <div>Hành trình: {stationOf(o.originStationId)?.name} → {stationOf(o.destinationStationId)?.name}</div>
+              <div>Đơn giá: {fmtMoney(o.unitPrice)} • Giảm: {fmtMoney(o.discountAmount)} ({o.promoCode || 'không mã'})</div>
+              <div>Thành tiền: <b>{fmtMoney(o.finalAmount)}</b></div>
+              <div>Thanh toán: {pay ? `${pay.providerName} — ${pay.status}` : 'Chưa có'}</div>
+              <div>Trạng thái: <AdminBadge tone={statusTone(o.status)}>{o.status}</AdminBadge></div>
+              <div className="flex gap-2 pt-3">
+                {o.status !== 'CANCELLED' && (
+                  <button onClick={() => cancelOrder(o, o.status === 'PAID')} className="px-3 py-2 rounded-lg bg-rose-600 text-white text-xs font-bold">
+                    {o.status === 'PAID' ? 'Hoàn tiền & hủy' : 'Hủy đơn'}
+                  </button>
+                )}
+                <button onClick={() => setSelectedOrder(null)} className="px-3 py-2 rounded-lg bg-slate-100 text-xs font-bold">Đóng</button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
-      <footer className="bg-slate-900 text-slate-400 text-xs">
-        <div className="max-w-5xl mx-auto px-4 py-6 text-center">
-          Dự án học phần "Xây dựng hệ thống bán vé tàu điện Metro" • Bản mô phỏng, chưa có thanh toán thật.
+      {/* Form nhà ga */}
+      {stationForm && (
+        <div className="fixed inset-0 z-40 bg-black/50 flex items-center justify-center p-4">
+          <form onSubmit={saveStation} className="bg-white rounded-2xl p-6 w-full max-w-md space-y-3 text-sm">
+            <h3 className="font-extrabold">{stationForm.id ? 'Sửa nhà ga' : 'Thêm nhà ga'}</h3>
+            {[['code', 'Mã ga'], ['name', 'Tên ga'], ['district', 'Quận/Huyện'], ['address', 'Địa chỉ']].map(([k, l]) => (
+              <label key={k} className="block text-xs">{l}<input className={inputCls} value={stationForm[k] || ''} onChange={(e) => setStationForm({ ...stationForm, [k]: e.target.value })} /></label>
+            ))}
+            <div className="flex gap-2 justify-end pt-2">
+              <button type="button" onClick={() => setStationForm(null)} className="px-3 py-2 rounded-lg bg-slate-100 text-xs font-bold">Hủy</button>
+              <button className="px-3 py-2 rounded-lg bg-[#0B4F9F] text-white text-xs font-bold flex items-center gap-1.5"><Save className="w-4 h-4" /> Lưu</button>
+            </div>
+          </form>
         </div>
-      </footer>
+      )}
+
+      {/* Form khuyến mãi */}
+      {promoForm && (
+        <div className="fixed inset-0 z-40 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
+          <form onSubmit={savePromo} className="bg-white rounded-2xl p-6 w-full max-w-md space-y-3 text-sm">
+            <h3 className="font-extrabold">{promoForm.id ? 'Sửa khuyến mãi' : 'Thêm khuyến mãi'}</h3>
+            {[['code', 'Mã', 'text'], ['title', 'Tiêu đề', 'text'], ['description', 'Mô tả', 'text'], ['discountValue', 'Giá trị giảm (đ hoặc %)', 'number'], ['maxDiscountAmount', 'Giảm tối đa (đ)', 'number'], ['minOrderAmount', 'Đơn tối thiểu (đ)', 'number'], ['validTo', 'Hạn dùng (dd/mm/yyyy)', 'text']].map(([k, l, t]) => (
+              <label key={k} className="block text-xs">{l}<input type={t} className={inputCls} value={promoForm[k] ?? ''} onChange={(e) => setPromoForm({ ...promoForm, [k]: e.target.value })} /></label>
+            ))}
+            <label className="block text-xs">Loại giảm
+              <select className={inputCls} value={promoForm.discountType} onChange={(e) => setPromoForm({ ...promoForm, discountType: e.target.value })}>
+                <option value="FIXED">Số tiền cố định</option><option value="PERCENT">Phần trăm</option>
+              </select>
+            </label>
+            <div className="flex gap-2 justify-end pt-2">
+              <button type="button" onClick={() => setPromoForm(null)} className="px-3 py-2 rounded-lg bg-slate-100 text-xs font-bold">Hủy</button>
+              <button className="px-3 py-2 rounded-lg bg-[#0B4F9F] text-white text-xs font-bold">Lưu</button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
 
-// ============================================================================
-// MAIN APPLICATION
-// ============================================================================
-
-export default function App({ mode = 'customer' }) {
-  const isAdminSite = mode === 'admin';
-  const savedPersistedState = useMemo(() => {
-    if (REMOTE) return null; // dữ liệu lấy từ Supabase, không dùng localStorage
+export default function App({ mode } = {}) {
+  const isAdminSite =
+    mode === 'admin' ||
+    (typeof window !== 'undefined' &&
+      (/^\/admin(\/|$)/.test(window.location.pathname) || window.location.search.includes('admin')));
+  const [db, setDb] = useState(() => {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) return JSON.parse(saved);
+    } catch (e) {
+      // Bỏ qua lỗi storage
     }
-  }, []);
-
-  const lastSerializedRef = useRef('');
-
-  // --- Auth State ---
-  const [users, setUsers] = useState(() => {
-    if (REMOTE) return [];
-    if (savedPersistedState?.users?.length) return savedPersistedState.users;
-    try {
-      const legacy = localStorage.getItem('metro_users');
-      return legacy ? JSON.parse(legacy) : DEMO_ACCOUNTS;
-    } catch {
-      return DEMO_ACCOUNTS;
-    }
+    return INITIAL_DB;
   });
 
-  const [currentUser, setCurrentUser] = useState(() => {
-    if (REMOTE) return null; // chế độ Supabase: phiên do Supabase Auth quản lý
+  useEffect(() => {
     try {
-      const raw = localStorage.getItem(SESSION_KEY(mode));
-      const u = raw ? JSON.parse(raw) : null;
-      // Chỉ giữ phiên nếu đúng loại tài khoản của trang này
-      if (u && (u.role === 'admin') === isAdminSite) return u;
-      return null;
-    } catch {
-      return null;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+    } catch (e) {
+      // Bỏ qua lỗi storage
     }
+  }, [db]);
+
+  const [routeState, setRouteState] = useState({ page: 'home', params: {} });
+  const [currentUserId, setCurrentUserId] = useState(() => {
+    const savedId = localStorage.getItem('METRO_QC_CUSTOMER_USER_ID');
+    return savedId ? Number(savedId) : null;
   });
+  const [pageLoading, setPageLoading] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [userDropdownOpen, setUserDropdownOpen] = useState(false);
+  const [toasts, setToasts] = useState([]);
+  const [confirmModal, setConfirmModal] = useState(null);
 
-  // --- Auth Form State ---
-  const [authTab, setAuthTab] = useState('login'); // 'login' | 'register'
-  const [showLanding, setShowLanding] = useState(true); // trang chủ trước đăng nhập (chỉ web khách)
-  const [bootWait, setBootWait] = useState(true); // chờ tối đa 2,5 giây để khôi phục phiên rồi hiện trang chủ
-  useEffect(() => {
-    const t = setTimeout(() => setBootWait(false), 2500);
-    return () => clearTimeout(t);
-  }, []);
-  const [loginEmail, setLoginEmail] = useState('');
-  const [loginPassword, setLoginPassword] = useState('');
-  const [regName, setRegName] = useState('');
-  const [regEmail, setRegEmail] = useState('');
-  const [regPassword, setRegPassword] = useState('');
-  const [regConfirm, setRegConfirm] = useState('');
-  const [authError, setAuthError] = useState('');
-  // Tài khoản của tôi (sửa thông tin, đổi mật khẩu)
-  const [accountOpen, setAccountOpen] = useState(false);
-  const [profName, setProfName] = useState('');
-  const [profPhone, setProfPhone] = useState('');
-  const [pwOld, setPwOld] = useState('');
-  const [pwNew, setPwNew] = useState('');
-  const [pwNew2, setPwNew2] = useState('');
-  const [accountMsg, setAccountMsg] = useState(null);
-  // Admin: quản lý khách hàng
-  const [customers, setCustomers] = useState([]);
-  const [customerSearch, setCustomerSearch] = useState('');
-  const [expandedCustomer, setExpandedCustomer] = useState(null);
-
-  // --- App Data State ---
-  const [stations, setStations] = useState(() =>
-    savedPersistedState?.stations?.length ? savedPersistedState.stations : INITIAL_STATIONS
-  );
-  const [baseFarePerStation, setBaseFarePerStation] = useState(() =>
-    typeof savedPersistedState?.baseFarePerStation === 'number'
-      ? savedPersistedState.baseFarePerStation
-      : 2000
-  );
-  const [orders, setOrders] = useState(() => {
-    if (REMOTE) return [];
-    if (savedPersistedState?.orders?.length) return savedPersistedState.orders;
-    try {
-      const legacy = localStorage.getItem('metro_orders');
-      return legacy ? JSON.parse(legacy) : INITIAL_ORDERS;
-    } catch {
-      return INITIAL_ORDERS;
-    }
-  });
-  const [promoCodes, setPromoCodes] = useState(() =>
-    savedPersistedState?.promoCodes?.length ? savedPersistedState.promoCodes : INITIAL_PROMO_CODES
-  );
-  const [savedPromos, setSavedPromos] = useState(() =>
-    Array.isArray(savedPersistedState?.savedPromos) ? savedPersistedState.savedPromos : []
+  const currentUser = useMemo(
+    () => db.users.find((u) => u.id === currentUserId) || null,
+    [db.users, currentUserId]
   );
 
-  // --- Navigation State ---
-  const [customerTab, setCustomerTab] = useState('book'); // 'book' | 'tickets' | 'routes'
-  const [adminTab, setAdminTab] = useState('dashboard'); // 'dashboard' | 'stations' | 'orders' | 'customers'
-  const [showNotifications, setShowNotifications] = useState(false);
-
-  // --- Booking Form State ---
-  const [fromStation, setFromStation] = useState(() =>
-    savedPersistedState?.stations?.[0]?.name || INITIAL_STATIONS[0].name
-  );
-  const [toStation, setToStation] = useState(() =>
-    savedPersistedState?.stations?.[5]?.name || INITIAL_STATIONS[5].name
-  );
-  const [ticketType, setTicketType] = useState('Vé lượt');
-  const [quantity, setQuantity] = useState(1);
-  const [isStudentDiscount, setIsStudentDiscount] = useState(false);
-  const [studentUniversity, setStudentUniversity] = useState('');
-  const [studentIdCode, setStudentIdCode] = useState('');
-  const [promoInput, setPromoInput] = useState('');
-  const [appliedPromo, setAppliedPromo] = useState(null);
-  const [paymentMethod, setPaymentMethod] = useState('QR Banking');
-  const [agreeNoRefund, setAgreeNoRefund] = useState(false);
-  const [generatedTicket, setGeneratedTicket] = useState(null);
-  const [inspectedTicket, setInspectedTicket] = useState(null);
-  const [addTripTicket, setAddTripTicket] = useState(null);
-  const [paymentPending, setPaymentPending] = useState(null); // đơn đang chờ khách xác nhận thanh toán
-  const [nowTick, setNowTick] = useState(Date.now());
-
-  // --- Admin Station, Promo & Fare State ---
-  const [newStationName, setNewStationName] = useState('');
-  const [newStationHours, setNewStationHours] = useState('05:00 - 23:30');
-  const [newPromoCode, setNewPromoCode] = useState('');
-  const [newPromoType, setNewPromoType] = useState('percent');
-  const [newPromoValue, setNewPromoValue] = useState('15');
-  const [newPromoDesc, setNewPromoDesc] = useState('');
-  const [fareInput, setFareInput] = useState(() =>
-    typeof savedPersistedState?.baseFarePerStation === 'number'
-      ? String(savedPersistedState.baseFarePerStation)
-      : '2000'
-  );
-  const [searchQuery, setSearchQuery] = useState('');
-  const [routeView, setRouteView] = useState('map');
-  const [orderSearch, setOrderSearch] = useState('');
-  const [editingStation, setEditingStation] = useState(null); // { id, name, hours }
-  const [editingPromo, setEditingPromo] = useState(null); // { code, type, value, description }
-  const [orderStatusFilter, setOrderStatusFilter] = useState('all'); // 'all' | 'Còn hiệu lực' | 'Đã qua cổng'
-
-  // --- Toast Notification State ---
-  const [toast, setToast] = useState(null);
-
-  // Persist unified Metro Quý Công state in localStorage
-  useEffect(() => {
-    if (REMOTE) return;
-    try {
-      const payload = {
-        users,
-        stations,
-        orders,
-        promoCodes,
-        savedPromos,
-        baseFarePerStation
-      };
-      const text = JSON.stringify(payload);
-      lastSerializedRef.current = text;
-      localStorage.setItem(STORAGE_KEY, text);
-    } catch {
-      // ignore storage errors
-    }
-  }, [users, stations, orders, promoCodes, savedPromos, baseFarePerStation]);
-
-  // Lưu phiên đăng nhập riêng cho từng trang
-  useEffect(() => {
-    if (REMOTE) return;
-    try {
-      if (currentUser) localStorage.setItem(SESSION_KEY(mode), JSON.stringify(currentUser));
-      else localStorage.removeItem(SESSION_KEY(mode));
-    } catch {
-      // ignore storage errors
-    }
-  }, [currentUser, mode]);
-
-  // Đồng bộ dữ liệu giữa trang khách và trang admin khi mở ở 2 tab
-  useEffect(() => {
-    if (REMOTE) return undefined;
-    const onStorage = (e) => {
-      if (e.key !== STORAGE_KEY || !e.newValue || e.newValue === lastSerializedRef.current) return;
-      try {
-        const d = JSON.parse(e.newValue);
-        lastSerializedRef.current = e.newValue;
-        if (Array.isArray(d.users)) setUsers(d.users);
-        if (Array.isArray(d.stations)) setStations(d.stations);
-        if (Array.isArray(d.orders)) setOrders(d.orders);
-        if (Array.isArray(d.promoCodes)) setPromoCodes(d.promoCodes);
-        if (Array.isArray(d.savedPromos)) setSavedPromos(d.savedPromos);
-        if (typeof d.baseFarePerStation === 'number') setBaseFarePerStation(d.baseFarePerStation);
-      } catch {
-        // ignore
-      }
-    };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
-  }, []);
-  // Hai website tách riêng: trang khách chỉ có giao diện khách, trang admin chỉ có giao diện admin
-
-  // ==========================================================================
-  // BACKEND SUPABASE (chỉ chạy khi có VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY)
-  // ==========================================================================
-  const sbRef = useRef(null);
-  const snapRef = useRef(null);
-  const writeChainRef = useRef(Promise.resolve());
-  const writingRef = useRef(0);
-  const userRef = useRef(null);
-  const [dbReady, setDbReady] = useState(!REMOTE);
-  const [dbError, setDbError] = useState('');
-  userRef.current = currentUser;
-
-  const applyRemote = (d) => {
-    setStations(d.stations.length ? d.stations : []);
-    setPromoCodes(d.promoCodes);
-    setOrders(d.orders);
-    setSavedPromos(d.savedPromos);
-    if (typeof d.baseFarePerStation === 'number') {
-      setBaseFarePerStation(d.baseFarePerStation);
-      setFareInput(String(d.baseFarePerStation));
-    }
-    snapRef.current = snapshotOf({
-      stations: d.stations,
-      promoCodes: d.promoCodes,
-      orders: d.orders,
-      savedPromos: d.savedPromos,
-      baseFarePerStation: typeof d.baseFarePerStation === 'number' ? d.baseFarePerStation : baseFarePerStation
-    });
-  };
-
-  const refreshRemote = async (user) => {
-    const sb = sbRef.current;
-    let d = await loadAll(sb, user);
-    if (user?.role === 'admin' && d.stations.length === 0) {
-      // Lần đầu: admin gieo dữ liệu mẫu (ga, mã giảm giá, đơn hàng mẫu)
-      await seedIfEmpty(sb, {
-        stations: INITIAL_STATIONS,
-        promoCodes: INITIAL_PROMO_CODES,
-        baseFarePerStation: 2000,
-        orders: INITIAL_ORDERS.map((o) =>
-          o.userId === 'u-mqc-cust-1' ? { ...o, userId: DEMO_CUSTOMER_UUID } : o
-        )
-      });
-      d = await loadAll(sb, user);
-    }
-    applyRemote(d);
-  };
-
-  // Khởi động: khôi phục phiên (nếu có) và tải dữ liệu
-  useEffect(() => {
-    if (!REMOTE) return undefined;
-    let alive = true;
-    (async () => {
-      try {
-        sbRef.current = getClient(mode);
-        const { data } = await sbRef.current.auth.getSession();
-        let user = null;
-        if (data.session) {
-          const prof = await fetchProfile(sbRef.current, data.session.user.id);
-          if (prof && !prof.locked && (prof.role === 'admin') === isAdminSite) user = prof;
-          else await sbRef.current.auth.signOut();
-        }
-        if (!alive) return;
-        setCurrentUser(user);
-        await refreshRemote(user);
-        if (alive) setDbReady(true);
-      } catch (err) {
-        if (alive) setDbError(err.message);
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Mỗi khi dữ liệu trong giao diện đổi, đẩy phần thay đổi lên server
-  useEffect(() => {
-    if (!REMOTE || !dbReady || !snapRef.current) return;
-    const next = { stations, promoCodes, orders, savedPromos, baseFarePerStation };
-    const prev = snapRef.current;
-    snapRef.current = snapshotOf(next);
-    writingRef.current += 1;
-    writeChainRef.current = writeChainRef.current
-      .then(() => pushChanges(sbRef.current, userRef.current, prev, next))
-      .catch(async (err) => {
-        setDbError(`Không lưu được lên máy chủ: ${err.message}`);
-        try {
-          await refreshRemote(userRef.current); // trả giao diện về đúng dữ liệu trên server
-        } catch {
-          // ignore
-        }
-      })
-      .finally(() => {
-        writingRef.current -= 1;
-      });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stations, promoCodes, orders, savedPromos, baseFarePerStation, dbReady]);
-
-  // Cập nhật định kỳ để máy khác thấy thay đổi (khách đặt vé, admin sửa giá, ...)
-  useEffect(() => {
-    if (!REMOTE || !dbReady) return undefined;
-    const timer = setInterval(async () => {
-      if (writingRef.current > 0 || document.hidden) return;
-      try {
-        const d = await loadAll(sbRef.current, userRef.current);
-        if (writingRef.current > 0) return;
-        const incoming = snapshotOf({
-          stations: d.stations,
-          promoCodes: d.promoCodes,
-          orders: d.orders,
-          savedPromos: d.savedPromos,
-          baseFarePerStation: d.baseFarePerStation ?? snapRef.current.baseFarePerStation
-        });
-        const cur = snapRef.current;
-        const same =
-          JSON.stringify([...incoming.stations]) === JSON.stringify([...cur.stations]) &&
-          JSON.stringify([...incoming.promoCodes]) === JSON.stringify([...cur.promoCodes]) &&
-          JSON.stringify([...incoming.orders]) === JSON.stringify([...cur.orders]) &&
-          JSON.stringify([...incoming.savedPromos]) === JSON.stringify([...cur.savedPromos]) &&
-          incoming.baseFarePerStation === cur.baseFarePerStation;
-        if (!same) applyRemote(d);
-      } catch {
-        // mạng chập chờn: bỏ qua, lần sau thử lại
-      }
-    }, 8000);
-    return () => clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dbReady]);
-
-  const portal = mode;
-
-  // Nếu ga đang chọn bị đổi tên / xóa / chuyển sang bảo trì thì tự chọn ga hoạt động khác
-  useEffect(() => {
-    const active = stations.filter((s) => s.status === 'Hoạt động');
-    if (active.length === 0) return;
-    if (!active.some((s) => s.name === fromStation)) {
-      setFromStation(active[0].name);
-    }
-    if (!active.some((s) => s.name === toStation)) {
-      const alt = active.find((s) => s.name !== fromStation) || active[0];
-      setToStation(alt.name);
-    }
-  }, [stations, fromStation, toStation]);
-
-  // 1-second timer for live refund countdown
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setNowTick(Date.now());
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
-
-  // Keep inspected ticket in sync if its usage status changes
-  useEffect(() => {
-    if (!inspectedTicket) return;
-    const latest = orders.find((o) => o.id === inspectedTicket.id);
-    if (latest) {
-      setInspectedTicket(latest);
-    }
-  }, [orders, inspectedTicket]);
-
-  const showToast = (message, type = 'success') => {
-    setToast({ message, type });
+  const showToast = (type, message) => {
+    const id = Date.now() + Math.random();
+    setToasts((prev) => [...prev, { id, type, message }]);
     setTimeout(() => {
-      setToast(null);
-    }, 3500);
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4000);
   };
 
-  // --- Auth Handlers ---
-  const handleLogin = async (e) => {
-    e.preventDefault();
-    setAuthError('');
-    if (REMOTE) {
-      try {
-        const sb = sbRef.current || getClient(mode);
-        const authUser = await signIn(sb, loginEmail.trim(), loginPassword);
-        const prof = await fetchProfile(sb, authUser.id);
-        if (!prof) throw new Error('Tài khoản chưa có hồ sơ trong hệ thống.');
-        if (isAdminSite && prof.role !== 'admin') {
-          await sb.auth.signOut();
-          throw new Error('Đây là cổng dành cho quản trị viên. Tài khoản khách hàng vui lòng đăng nhập tại trang chủ.');
-        }
-        if (!isAdminSite && prof.role === 'admin') {
-          await sb.auth.signOut();
-          throw new Error('Tài khoản quản trị vui lòng đăng nhập tại trang Admin (đường dẫn /admin).');
-        }
-        if (prof.locked) {
-          await sb.auth.signOut();
-          throw new Error('Tài khoản này đã bị khóa. Vui lòng liên hệ quản trị viên.');
-        }
-        await refreshRemote(prof);
-        setDbError('');
-        setDbReady(true);
-        setCurrentUser(prof);
-        showToast(`Chào mừng ${prof.name} đến với Metro Quý Công!`);
-      } catch (err) {
-        setAuthError(err.message);
-      }
+  const navigate = (page, params = {}) => {
+    const protectedPages = ['booking', 'payment', 'tickets', 'history', 'profile'];
+    if (protectedPages.includes(page) && !currentUser) {
+      showToast('warning', 'Vui lòng đăng nhập tài khoản hành khách để tiếp tục.');
+      setRouteState({ page: 'login', params: { redirectTo: page, redirectParams: params } });
+      setMobileMenuOpen(false);
+      setUserDropdownOpen(false);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
-    const found = users.find(
-      (u) => u.email.toLowerCase() === loginEmail.trim().toLowerCase() && u.password === loginPassword
-    );
-    if (!found) {
-      setAuthError('Email hoặc mật khẩu không chính xác!');
-      return;
-    }
-    if (found.locked) {
-      setAuthError('Tài khoản này đã bị khóa. Vui lòng liên hệ quản trị viên.');
-      return;
-    }
-    if (isAdminSite && found.role !== 'admin') {
-      setAuthError('Đây là cổng dành cho quản trị viên. Tài khoản khách hàng vui lòng đăng nhập tại trang chủ.');
-      return;
-    }
-    if (!isAdminSite && found.role === 'admin') {
-      setAuthError('Tài khoản quản trị vui lòng đăng nhập tại trang Admin (đường dẫn /admin).');
-      return;
-    }
-    setCurrentUser(found);
-    showToast(`Chào mừng ${found.name} đến với Metro Quý Công!`);
+
+    setPageLoading(true);
+    setMobileMenuOpen(false);
+    setUserDropdownOpen(false);
+    setTimeout(() => {
+      setRouteState({ page, params });
+      setPageLoading(false);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }, 200);
   };
 
-  const handleRegister = async (e) => {
-    e.preventDefault();
-    setAuthError('');
-    if (!regName.trim() || !regEmail.trim() || !regPassword) {
-      setAuthError('Vui lòng điền đầy đủ thông tin.');
-      return;
-    }
-    if (regPassword.length < 6) {
-      setAuthError('Mật khẩu phải có ít nhất 6 ký tự.');
-      return;
-    }
-    if (regPassword !== regConfirm) {
-      setAuthError('Mật khẩu xác nhận không khớp.');
-      return;
-    }
-    if (REMOTE) {
-      try {
-        const sb = sbRef.current || getClient(mode);
-        const res = await signUp(sb, regName.trim(), regEmail.trim().toLowerCase(), regPassword);
-        if (!res.session) {
-          setAuthError('Đã gửi email xác nhận. Hãy bấm liên kết trong email rồi đăng nhập.');
-          return;
-        }
-        const prof = await fetchProfile(sb, res.user.id);
-        await refreshRemote(prof);
-        setDbError('');
-        setDbReady(true);
-        setCurrentUser(prof);
-        showToast('Đăng ký tài khoản Metro Quý Công thành công!');
-      } catch (err) {
-        setAuthError(err.message);
-      }
-      return;
-    }
-    if (users.some((u) => u.email.toLowerCase() === regEmail.trim().toLowerCase())) {
-      setAuthError('Email này đã được đăng ký.');
-      return;
-    }
-
-    const newUser = {
-      id: `u-mqc-${Date.now()}`,
-      name: regName.trim(),
-      email: regEmail.trim().toLowerCase(),
-      password: regPassword,
-      role: 'customer'
-    };
-    setUsers((prev) => [...prev, newUser]);
-    setCurrentUser(newUser);
-    showToast('Đăng ký tài khoản Metro Quý Công thành công!');
-  };
-
-  // --- Tài khoản của tôi ---
-  const openAccount = () => {
-    setProfName(currentUser.name || '');
-    setProfPhone(currentUser.phone || '');
-    setPwOld('');
-    setPwNew('');
-    setPwNew2('');
-    setAccountMsg(null);
-    setAccountOpen(true);
-  };
-
-  const handleSaveProfile = async (e) => {
-    e.preventDefault();
-    const name = profName.trim();
-    const phone = profPhone.trim();
-    if (!name) {
-      setAccountMsg({ type: 'error', section: 'profile', text: 'Họ tên không được để trống.' });
-      return;
-    }
-    if (phone && !/^[0-9+\s().-]{8,15}$/.test(phone)) {
-      setAccountMsg({ type: 'error', section: 'profile', text: 'Số điện thoại không hợp lệ (8–15 chữ số).' });
-      return;
-    }
-    try {
-      if (REMOTE) await updateProfile(sbRef.current, currentUser.id, { name, phone });
-      else setUsers((prev) => prev.map((u) => (u.id === currentUser.id ? { ...u, name, phone } : u)));
-      setCurrentUser((prev) => ({ ...prev, name, phone }));
-      setAccountMsg({ type: 'ok', section: 'profile', text: 'Đã lưu thông tin tài khoản.' });
-    } catch (err) {
-      setAccountMsg({ type: 'error', section: 'profile', text: err.message });
-    }
-  };
-
-  const handleChangePassword = async (e) => {
-    e.preventDefault();
-    const fail = (text) => setAccountMsg({ type: 'error', section: 'password', text });
-    if (!pwOld) return fail('Vui lòng nhập mật khẩu hiện tại.');
-    if (pwNew.length < 6) return fail('Mật khẩu mới phải có ít nhất 6 ký tự.');
-    if (pwNew !== pwNew2) return fail('Mật khẩu xác nhận không khớp.');
-    if (pwNew === pwOld) return fail('Mật khẩu mới phải khác mật khẩu hiện tại.');
-    try {
-      if (REMOTE) {
-        await changePassword(sbRef.current, currentUser.email, pwOld, pwNew);
-      } else {
-        const me = users.find((u) => u.id === currentUser.id);
-        if (!me || me.password !== pwOld) return fail('Mật khẩu hiện tại không đúng.');
-        setUsers((prev) => prev.map((u) => (u.id === currentUser.id ? { ...u, password: pwNew } : u)));
-        setCurrentUser((prev) => ({ ...prev, password: pwNew }));
-      }
-      setPwOld('');
-      setPwNew('');
-      setPwNew2('');
-      setAccountMsg({ type: 'ok', section: 'password', text: 'Đã đổi mật khẩu thành công.' });
-    } catch (err) {
-      fail(err.message);
-    }
-  };
-
-  // --- Admin: quản lý khách hàng ---
-  const refreshCustomers = async () => {
-    if (!REMOTE || !sbRef.current) return;
-    try {
-      setCustomers(await loadCustomers(sbRef.current));
-    } catch (err) {
-      showToast(`Không tải được danh sách khách: ${err.message}`, 'error');
-    }
-  };
-
-  const handleToggleLock = async (c) => {
-    const next = !c.locked;
-    try {
-      if (REMOTE) {
-        await setCustomerLocked(sbRef.current, c.id, next);
-        await refreshCustomers();
-      } else {
-        setUsers((prev) => prev.map((u) => (u.id === c.id ? { ...u, locked: next } : u)));
-      }
-      showToast(next ? `Đã khóa tài khoản ${c.email}.` : `Đã mở khóa tài khoản ${c.email}.`);
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
-  };
-
-  const handleQuickFillDemo = (role) => {
-    setAuthTab('login');
-    setAuthError('');
-    if (role === 'customer') {
-      setLoginEmail('khachhang@metroquycong.vn');
-      setLoginPassword('123456');
+  const handleLoginSuccess = (user, redirectInfo) => {
+    setCurrentUserId(user.id);
+    localStorage.setItem('METRO_QC_CUSTOMER_USER_ID', String(user.id));
+    showToast('success', `Chào mừng ${user.fullName} đăng nhập thành công!`);
+    if (redirectInfo?.redirectTo) {
+      navigate(redirectInfo.redirectTo, redirectInfo.redirectParams || {});
     } else {
-      setLoginEmail('admin@metroquycong.vn');
-      setLoginPassword('123456');
+      navigate('home');
     }
   };
 
   const handleLogout = () => {
-    setPaymentPending(null);
-    setAddTripTicket(null);
-    if (REMOTE && sbRef.current) {
-      writeChainRef.current.finally(async () => {
-        await sbRef.current.auth.signOut();
-        userRef.current = null;
-        try {
-          await refreshRemote(null);
-        } catch {
-          // ignore
-        }
-      });
-    }
-    setCurrentUser(null);
-    setGeneratedTicket(null);
-    setInspectedTicket(null);
-    setAgreeNoRefund(false);
-    showToast('Đã đăng xuất khỏi hệ thống Metro Quý Công.');
-  };
-
-  // --- Fare Calculation ---
-  const calculatedFare = useMemo(() => {
-    const fromIdx = stations.findIndex((s) => s.name === fromStation);
-    const toIdx = stations.findIndex((s) => s.name === toStation);
-    const distance = Math.max(1, Math.abs((fromIdx === -1 ? 0 : fromIdx) - (toIdx === -1 ? 1 : toIdx)));
-    const safeFareStep = Math.max(1000, Number(baseFarePerStation) || 2000);
-
-    let unitPrice = 8000 + distance * safeFareStep;
-    if (ticketType === 'Vé lượt') {
-      unitPrice = 8000 + distance * safeFareStep;
-    } else if (ticketType === 'Vé ngày') {
-      unitPrice = 30000;
-    } else if (ticketType === 'Vé tháng') {
-      unitPrice = isStudentDiscount ? 100000 : 200000;
-    }
-
-    const subtotal = unitPrice * Math.max(1, quantity);
-    let promoDiscount = 0;
-    if (appliedPromo && appliedPromo.active) {
-      if (appliedPromo.type === 'percent') {
-        promoDiscount = Math.round((subtotal * appliedPromo.value) / 100);
-      } else {
-        promoDiscount = Math.min(subtotal, appliedPromo.value);
+    setConfirmModal({
+      title: 'Xác nhận đăng xuất',
+      message: 'Bạn có chắc chắn muốn đăng xuất khỏi tài khoản hành khách METRO QUÝ CÔNG?',
+      confirmText: 'Đăng xuất',
+      variant: 'danger',
+      onConfirm: () => {
+        setCurrentUserId(null);
+        localStorage.removeItem('METRO_QC_CUSTOMER_USER_ID');
+        showToast('info', 'Bạn đã đăng xuất an toàn khỏi hệ thống.');
+        navigate('home');
       }
-    }
-
-    return {
-      distance,
-      unitPrice,
-      subtotal,
-      promoDiscount,
-      total: Math.max(0, subtotal - promoDiscount)
-    };
-  }, [fromStation, toStation, ticketType, quantity, isStudentDiscount, appliedPromo, stations, baseFarePerStation]);
-
-  // --- Promo Code Handler ---
-  // Mỗi mã giảm giá chỉ dùng 1 lần cho mỗi tài khoản. Chỉ đơn đã thanh toán mới tính; đơn đã hoàn tiền thì mã được dùng lại.
-  const usedPromoCodes = useMemo(() => {
-    const set = new Set();
-    orders.forEach((o) => {
-      if (o.promoCode && !o.isRefunded && (!currentUser || o.userId === currentUser.id)) set.add(o.promoCode);
     });
-    return set;
-  }, [orders, currentUser]);
-
-  const handleApplyPromo = () => {
-    const code = promoInput.trim().toUpperCase();
-    if (!code) {
-      setAppliedPromo(null);
-      showToast('Vui lòng nhập mã giảm giá!', 'error');
-      return;
-    }
-    const found = promoCodes.find((p) => p.code === code && p.active);
-    if (!found) {
-      setAppliedPromo(null);
-      showToast('Mã giảm giá không hợp lệ hoặc đã ngừng áp dụng!', 'error');
-      return;
-    }
-    if (usedPromoCodes.has(found.code)) {
-      setAppliedPromo(null);
-      showToast(`Bạn đã dùng mã ${found.code} rồi. Mỗi mã chỉ dùng được 1 lần cho mỗi tài khoản!`, 'error');
-      return;
-    }
-    setAppliedPromo(found);
-    showToast(`Đã áp dụng mã ${found.code} (${found.description})!`);
   };
 
-  const handleSavePromo = (code) => {
-    if (savedPromos.includes(code)) return;
-    setSavedPromos((prev) => [...prev, code]);
-    showToast(`Đã lưu mã ${code} vào ví ưu đãi của bạn!`);
-  };
-
-  const handleUseSavedPromo = (promo) => {
-    if (usedPromoCodes.has(promo.code)) {
-      showToast(`Bạn đã dùng mã ${promo.code} rồi. Mỗi mã chỉ dùng được 1 lần cho mỗi tài khoản!`, 'error');
-      return;
-    }
-    setPromoInput(promo.code);
-    setAppliedPromo(promo);
-    showToast(`Đã áp dụng mã ${promo.code} (${promo.description})!`);
-  };
-
-  // --- Booking Handler ---
-  const handleBookTicket = (e) => {
-    e.preventDefault();
-    if (fromStation === toStation) {
-      showToast('Ga đi và Ga đến không được trùng nhau!', 'error');
-      return;
-    }
-    const closed = [fromStation, toStation].find(
-      (name) => stations.find((st) => st.name === name)?.status !== 'Hoạt động'
-    );
-    if (closed) {
-      showToast(`${closed} đang bảo trì, vui lòng chọn ga khác!`, 'error');
-      return;
-    }
-    if (ticketType === 'Vé tháng' && isStudentDiscount) {
-      if (!studentUniversity.trim() || !studentIdCode.trim()) {
-        showToast('Vui lòng nhập đầy đủ Tên trường Đại học và Mã số sinh viên (MSSV)!', 'error');
-        return;
+  const handleResetDemo = () => {
+    setConfirmModal({
+      title: 'Khôi phục dữ liệu mẫu mặc định',
+      message:
+        'Thao tác này sẽ đưa toàn bộ dữ liệu (đơn hàng, vé QR, thanh toán, lịch sử chat) về trạng thái khởi tạo ban đầu. Bạn muốn tiếp tục?',
+      confirmText: 'Khôi phục ngay',
+      variant: 'danger',
+      onConfirm: () => {
+        setDb(INITIAL_DB);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_DB));
+        showToast('success', 'Đã khôi phục toàn bộ dữ liệu mẫu Metro Quý Công!');
       }
-    }
-    if (appliedPromo && usedPromoCodes.has(appliedPromo.code)) {
-      setAppliedPromo(null);
-      setPromoInput('');
-      showToast(`Mã ${appliedPromo.code} đã được dùng rồi, vui lòng bỏ mã hoặc chọn mã khác!`, 'error');
-      return;
-    }
-    if (!agreeNoRefund) {
-      showToast(`Vui lòng tích chọn đồng ý với chính sách hoàn tiền trong ${getRefundWindowLabel(ticketType)}!`, 'error');
-      return;
-    }
-
-    const now = new Date();
-    const formattedDate = `${String(now.getDate()).padStart(2, '0')}/${String(
-      now.getMonth() + 1
-    ).padStart(2, '0')}/${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(
-      now.getMinutes()
-    ).padStart(2, '0')}`;
-
-    const newOrder = {
-      id: `MQC-${Math.floor(100000 + Math.random() * 900000)}`,
-      userId: currentUser.id,
-      customerName: currentUser.name,
-      fromStation,
-      toStation,
-      ticketType,
-      quantity,
-      remainingTrips: quantity,
-      unitPrice: calculatedFare.unitPrice,
-      isStudent: ticketType === 'Vé tháng' && isStudentDiscount,
-      studentUniversity: ticketType === 'Vé tháng' && isStudentDiscount ? studentUniversity.trim() : null,
-      studentIdCode: ticketType === 'Vé tháng' && isStudentDiscount ? studentIdCode.trim().toUpperCase() : null,
-      promoCode: appliedPromo ? appliedPromo.code : null,
-      promoDiscount: calculatedFare.promoDiscount,
-      totalPrice: calculatedFare.total,
-      paymentMethod,
-      createdAt: formattedDate,
-      createdTimestamp: Date.now(),
-      usageStatus: 'Còn hiệu lực',
-      status: `Đã thanh toán • Hoàn tiền trong ${getRefundWindowLabel(ticketType)}`
-    };
-
-    setPaymentPending(newOrder); // hiện mã QR thanh toán; vé chỉ được xuất sau khi khách bấm xác nhận
-  };
-
-  const handleConfirmPayment = () => {
-    if (!paymentPending) return;
-    if (paymentPending.promoCode && usedPromoCodes.has(paymentPending.promoCode)) {
-      setPaymentPending(null);
-      setAppliedPromo(null);
-      setPromoInput('');
-      showToast(`Mã ${paymentPending.promoCode} đã được dùng ở đơn khác. Thanh toán bị hủy, chưa trừ tiền!`, 'error');
-      return;
-    }
-    const d = new Date();
-    const pad = (n) => String(n).padStart(2, '0');
-    const paidOrder = {
-      ...paymentPending,
-      // thời hạn hoàn tiền tính từ lúc xác nhận thanh toán
-      createdAt: `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`,
-      createdTimestamp: d.getTime()
-    };
-    if (isUnlimitedTicket(paidOrder)) {
-      paidOrder.expiresTimestamp = d.getTime() + (paidOrder.ticketType === 'Vé ngày' ? DAY_TICKET_MS : MONTH_TICKET_MS);
-    }
-    setOrders((prev) => [paidOrder, ...prev]);
-    setGeneratedTicket(paidOrder);
-    setPaymentPending(null);
-    setAgreeNoRefund(false);
-    setAppliedPromo(null);
-    setPromoInput('');
-    showToast('Thanh toán thành công! Vé QR Metro Quý Công đã sẵn sàng.');
-  };
-
-  // --- Refund Helper & Handler ---
-  // Vé lượt: hoàn tiền trong 15 phút. Vé ngày: trong 1 ngày (24 giờ). Vé tháng: trong 3 ngày.
-  const SINGLE_REFUND_WINDOW_MS = 15 * 60 * 1000;
-  const DAY_REFUND_WINDOW_MS = 24 * 60 * 60 * 1000;
-  const MONTHLY_REFUND_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
-  const getRefundWindowMs = (order) => {
-    if (order && order.ticketType === 'Vé lượt') return SINGLE_REFUND_WINDOW_MS;
-    if (order && order.ticketType === 'Vé ngày') return DAY_REFUND_WINDOW_MS;
-    return MONTHLY_REFUND_WINDOW_MS;
-  };
-  const getRefundWindowLabel = (type) => {
-    if (type === 'Vé lượt') return '15 phút';
-    if (type === 'Vé ngày') return '1 ngày';
-    return '3 ngày';
-  };
-
-  const getRefundRemainingMs = (order) => {
-    if (!order || order.isRefunded) return 0;
-    if (order.usageStatus !== 'Còn hiệu lực') return 0;
-    if ((order.scanCount || 0) > 0) return 0; // đã quét qua cổng thì không hoàn tiền
-    const tripsLeft = order.remainingTrips ?? order.quantity;
-    if (tripsLeft < order.quantity) return 0; // Đã quét ít nhất 1 lượt
-    const createdTs = order.createdTimestamp || 0;
-    return Math.max(0, createdTs + getRefundWindowMs(order) - nowTick);
-  };
-
-  const formatCountdown = (ms) => {
-    const DAY = 24 * 60 * 60 * 1000;
-    const HOUR = 60 * 60 * 1000;
-    const days = Math.floor(ms / DAY);
-    const hours = Math.floor((ms % DAY) / HOUR);
-    const mins = Math.floor((ms % HOUR) / (60 * 1000));
-    const secs = Math.floor((ms % (60 * 1000)) / 1000);
-    if (days > 0) return `${days} ngày ${hours} giờ`;
-    if (hours > 0) return `${hours} giờ ${mins} phút`;
-    return `${mins} phút ${String(secs).padStart(2, '0')} giây`;
-  };
-
-  const handleRefundTicket = (ticketId) => {
-    setOrders((prev) =>
-      prev.map((order) => {
-        if (order.id !== ticketId) return order;
-        if (getRefundRemainingMs(order) <= 0) {
-          showToast(`Vé đã quá hạn hoàn tiền (${getRefundWindowLabel(order.ticketType)}) hoặc đã được sử dụng, không thể hoàn tiền!`, 'error');
-          return order;
-        }
-        showToast(`Đã hoàn tiền 100% (${order.totalPrice.toLocaleString('vi-VN')}đ) cho vé ${order.id}!`);
-        return {
-          ...order,
-          isRefunded: true,
-          remainingTrips: 0,
-          usageStatus: 'Đã hoàn tiền',
-          status: 'Đã hoàn tiền (100%)'
-        };
-      })
-    );
-  };
-
-  // --- Add Extra Trip to Existing Ticket ---
-  const getExtraTripPrice = (order) => {
-    if (order.unitPrice) return order.unitPrice;
-    return Math.round(order.totalPrice / Math.max(1, order.quantity || 1));
-  };
-
-  const handleConfirmAddTrip = (ticketId) => {
-    setOrders((prev) =>
-      prev.map((order) => {
-        if (order.id !== ticketId || order.isRefunded) return order;
-        const extraPrice = getExtraTripPrice(order);
-        const currentTrips = order.remainingTrips ?? order.quantity ?? 1;
-        const nextTrips = currentTrips + 1;
-        showToast(
-          `Đã thêm 1 chuyến (+${extraPrice.toLocaleString('vi-VN')}đ) vào vé ${order.id}. Tổng lượt còn lại: ${nextTrips}.`
-        );
-        return {
-          ...order,
-          quantity: (order.quantity || 1) + 1,
-          addedTrips: (order.addedTrips || 0) + 1,
-          remainingTrips: nextTrips,
-          totalPrice: order.totalPrice + extraPrice,
-          usageStatus: 'Còn hiệu lực'
-        };
-      })
-    );
-    setAddTripTicket(null);
-  };
-
-  // --- Toggle Gate Scan Usage ---
-  const handleToggleGateScan = (ticketId) => {
-    setOrders((prev) =>
-      prev.map((order) => {
-        if (order.id !== ticketId) return order;
-        if (order.isRefunded || order.usageStatus === 'Đã hoàn tiền') {
-          showToast('Vé đã hoàn tiền, không thể quét QR qua cổng!', 'error');
-          return order;
-        }
-        if (isUnlimitedTicket(order)) {
-          const expiry = getTicketExpiryTs(order);
-          if (Date.now() > expiry) {
-            showToast(`Vé ${order.ticketType.toLowerCase()} đã hết hạn lúc ${formatExpiry(expiry)}!`, 'error');
-            return order;
-          }
-          showToast(`Đã quét QR vé ${order.id} qua cổng! ${order.ticketType} không giới hạn lượt, có hiệu lực đến ${formatExpiry(expiry)}.`);
-          return { ...order, scanCount: (order.scanCount || 0) + 1 };
-        }
-        const currentTrips = order.remainingTrips ?? order.quantity ?? 1;
-        if (currentTrips <= 0 || order.usageStatus === 'Đã sử dụng') {
-          showToast('Vé đã hết lượt sử dụng! Hãy bấm "+ Thêm chuyến" để đi tiếp.', 'error');
-          return order;
-        }
-        const nextTrips = currentTrips - 1;
-        const nextUsage = nextTrips === 0 ? 'Đã sử dụng' : 'Còn hiệu lực';
-        showToast(
-          nextTrips === 0
-            ? `Đã quét QR vé ${order.id} qua cổng! Vé đã hết lượt sử dụng.`
-            : `Đã quét QR vé ${order.id} qua cổng! Còn lại ${nextTrips} chuyến.`
-        );
-        return {
-          ...order,
-          remainingTrips: nextTrips,
-          scanCount: (order.scanCount || 0) + 1,
-          usageStatus: nextUsage
-        };
-      })
-    );
-  };
-
-  // --- Admin Handlers ---
-  const toggleStationStatus = (stationId) => {
-    setStations((prev) =>
-      prev.map((st) =>
-        st.id === stationId
-          ? { ...st, status: st.status === 'Hoạt động' ? 'Bảo trì' : 'Hoạt động' }
-          : st
-      )
-    );
-    showToast('Đã cập nhật trạng thái nhà ga Metro Quý Công.');
-  };
-
-  const isStationInUse = (name) =>
-    orders.some(
-      (o) =>
-        !o.isRefunded &&
-        (o.remainingTrips ?? o.quantity) > 0 &&
-        !isTicketExpired(o, Date.now()) &&
-        (o.fromStation === name || o.toStation === name)
-    );
-
-  const handleSaveStation = (e) => {
-    e.preventDefault();
-    const name = editingStation.name.trim();
-    if (!name) {
-      showToast('Tên nhà ga không được để trống!', 'error');
-      return;
-    }
-    if (stations.some((st) => st.id !== editingStation.id && st.name.toLowerCase() === name.toLowerCase())) {
-      showToast('Tên nhà ga đã tồn tại!', 'error');
-      return;
-    }
-    setStations((prev) =>
-      prev.map((st) =>
-        st.id === editingStation.id ? { ...st, name, hours: editingStation.hours.trim() || st.hours } : st
-      )
-    );
-    setEditingStation(null);
-    showToast(`Đã cập nhật nhà ga ${name}.`);
-  };
-
-  const handleDeleteStation = (st) => {
-    if (isStationInUse(st.name)) {
-      showToast(`Không thể xóa ${st.name}: đang có vé còn hiệu lực đi qua ga này.`, 'error');
-      return;
-    }
-    if (stations.length <= 2) {
-      showToast('Tuyến phải có ít nhất 2 nhà ga!', 'error');
-      return;
-    }
-    if (!window.confirm(`Xóa ${st.name} khỏi tuyến? Thao tác không thể hoàn tác.`)) return;
-    setStations((prev) => prev.filter((x) => x.id !== st.id));
-    showToast(`Đã xóa ${st.name}.`);
-  };
-
-  const handleSaveEditedPromo = (e) => {
-    e.preventDefault();
-    const val = parseInt(editingPromo.value, 10);
-    if (Number.isNaN(val) || val <= 0 || (editingPromo.type === 'percent' && val > 100)) {
-      showToast('Giá trị giảm không hợp lệ (phần trăm phải từ 1 đến 100)!', 'error');
-      return;
-    }
-    setPromoCodes((prev) =>
-      prev.map((p) =>
-        p.code === editingPromo.code
-          ? { ...p, type: editingPromo.type, value: val, description: editingPromo.description.trim() || p.description }
-          : p
-      )
-    );
-    if (appliedPromo?.code === editingPromo.code) setAppliedPromo(null);
-    setEditingPromo(null);
-    showToast(`Đã cập nhật mã ${editingPromo.code}.`);
-  };
-
-  const handleDeletePromo = (code) => {
-    if (!window.confirm(`Xóa mã giảm giá ${code}?`)) return;
-    setPromoCodes((prev) => prev.filter((p) => p.code !== code));
-    setSavedPromos((prev) => prev.filter((c) => c !== code));
-    if (appliedPromo?.code === code) {
-      setAppliedPromo(null);
-      setPromoInput('');
-    }
-    showToast(`Đã xóa mã ${code}.`);
-  };
-
-  const handleAddStation = (e) => {
-    e.preventDefault();
-    if (!newStationName.trim()) return;
-    if (stations.some((st) => st.name.toLowerCase() === newStationName.trim().toLowerCase())) {
-      showToast('Tên nhà ga đã tồn tại!', 'error');
-      return;
-    }
-    const nextNum = Math.max(0, ...stations.map((st) => parseInt(st.id.replace(/\D/g, ''), 10) || 0)) + 1;
-    const newSt = {
-      id: `MQC-ST${String(nextNum).padStart(2, '0')}`,
-      name: newStationName.trim(),
-      line: 'Tuyến Metro Quý Công 01',
-      hours: newStationHours.trim() || '05:00 - 23:30',
-      status: 'Hoạt động'
-    };
-    setStations((prev) => [...prev, newSt]);
-    setNewStationName('');
-    showToast(`Đã thêm ${newSt.name} vào tuyến Metro Quý Công.`);
-  };
-
-  const handleUpdateBaseFare = (e) => {
-    e.preventDefault();
-    const parsed = parseInt(fareInput, 10);
-    if (Number.isNaN(parsed) || parsed < 500) {
-      showToast('Giá cơ bản mỗi chặng tối thiểu là 500đ.', 'error');
-      return;
-    }
-    setBaseFarePerStation(parsed);
-    showToast(`Đã cập nhật giá cơ bản mỗi chặng: ${parsed.toLocaleString('vi-VN')}đ.`);
-  };
-
-  const handleAddPromoCode = (e) => {
-    e.preventDefault();
-    const code = newPromoCode.trim().toUpperCase();
-    const val = parseInt(newPromoValue, 10);
-    if (!code || Number.isNaN(val) || val <= 0 || (newPromoType === 'percent' && val > 100)) {
-      showToast('Vui lòng nhập mã và giá trị giảm hợp lệ (phần trăm từ 1 đến 100)!', 'error');
-      return;
-    }
-    if (promoCodes.some((p) => p.code === code)) {
-      showToast('Mã giảm giá này đã tồn tại!', 'error');
-      return;
-    }
-    const newPromo = {
-      code,
-      type: newPromoType,
-      value: val,
-      description:
-        newPromoDesc.trim() ||
-        (newPromoType === 'percent' ? `Giảm ${val}%` : `Giảm ${val.toLocaleString('vi-VN')}đ`),
-      active: true
-    };
-    setPromoCodes((prev) => [newPromo, ...prev]);
-    setNewPromoCode('');
-    setNewPromoDesc('');
-    showToast(`Đã thêm mã giảm giá ${code}.`);
-  };
-
-  const togglePromoStatus = (code) => {
-    setPromoCodes((prev) =>
-      prev.map((p) => (p.code === code ? { ...p, active: !p.active } : p))
-    );
-    showToast(`Đã cập nhật trạng thái mã ${code}.`);
-  };
-
-  // --- Derived Metrics ---
-  const myTickets = useMemo(() => {
-    if (!currentUser) return [];
-    return orders.filter((o) => o.userId === currentUser.id);
-  }, [orders, currentUser]);
-
-  const totalRevenue = useMemo(
-    () => orders.filter((o) => !o.isRefunded).reduce((sum, o) => sum + o.totalPrice, 0),
-    [orders]
-  );
-
-  const activeStationsCount = useMemo(
-    () => stations.filter((s) => s.status === 'Hoạt động').length,
-    [stations]
-  );
-
-  const paidOrders = useMemo(() => orders.filter((o) => !o.isRefunded), [orders]);
-  const refundedCount = orders.length - paidOrders.length;
-  const ticketsSold = useMemo(() => paidOrders.reduce((sum, o) => sum + (o.quantity || 0), 0), [paidOrders]);
-
-  // Số lượt quét = số chuyến đã mua - số chuyến còn lại (không tính vé đã hoàn)
-  const gateScansCount = useMemo(
-    () =>
-      paidOrders.reduce(
-        (sum, o) => sum + Math.max(0, (o.quantity || 0) - (o.remainingTrips ?? o.quantity ?? 0)),
-        0
-      ),
-    [paidOrders]
-  );
-
-  // Doanh thu 7 ngày gần nhất tính trực tiếp từ đơn hàng (không tính vé đã hoàn)
-  const revenue7Days = useMemo(() => {
-    const WEEKDAYS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
-    const start = new Date(nowTick);
-    start.setHours(0, 0, 0, 0);
-    return Array.from({ length: 7 }, (_, i) => {
-      const dayStart = start.getTime() - (6 - i) * DAY_MS;
-      const d = new Date(dayStart);
-      const value = paidOrders
-        .filter((o) => o.createdTimestamp >= dayStart && o.createdTimestamp < dayStart + DAY_MS)
-        .reduce((sum, o) => sum + o.totalPrice, 0);
-      return {
-        key: dayStart,
-        day: i === 6 ? 'Hôm nay' : `${WEEKDAYS[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1}`,
-        value,
-        label: value >= 1000000 ? `${(value / 1000000).toFixed(1)}M` : `${Math.round(value / 1000)}K`
-      };
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paidOrders, Math.floor(nowTick / 60000)]);
-  const revenueMax = Math.max(1, ...revenue7Days.map((d) => d.value));
+  };
 
-  const studentTicketRatio = useMemo(() => {
-    if (paidOrders.length === 0) return 0;
-    const studentCount = paidOrders.filter((o) => o.isStudent).length;
-    return Math.round((studentCount / paidOrders.length) * 100);
-  }, [paidOrders]);
+  const addChatMessage = (sender, content) => {
+    setDb((prev) => ({
+      ...prev,
+      chat_messages: [
+        ...prev.chat_messages,
+        { id: Date.now() + Math.random(), sender, content, timestamp: new Date().toISOString() }
+      ]
+    }));
+  };
 
-  const filteredStations = useMemo(() => {
-    if (!searchQuery.trim()) return stations;
-    return stations.filter((s) =>
-      s.name.toLowerCase().includes(searchQuery.toLowerCase())
-    );
-  }, [stations, searchQuery]);
+  // ==========================================================================
+  // CÁC TRANG GIAO DIỆN KHÁCH HÀNG (14 TRANG + TRANG 404)
+  // ==========================================================================
 
-  // Sơ đồ tuyến: xếp ga thành các hàng 4 ga, hàng lẻ chạy ngược chiều (kiểu đường rắn)
-  const MAP_COLS = 4;
-  const stationCounts = useMemo(() => ({
-    total: stations.length,
-    active: stations.filter((s) => s.status === 'Hoạt động').length,
-    maintenance: stations.filter((s) => s.status !== 'Hoạt động').length,
-  }), [stations]);
-  const routeMapRows = useMemo(() => {
-    const rows = [];
-    for (let i = 0; i < stations.length; i += MAP_COLS) {
-      const r = rows.length;
-      const chunk = stations.slice(i, i + MAP_COLS).map((st, k) => ({ st, order: i + k + 1 }));
-      const slots = Array(MAP_COLS).fill(null);
-      chunk.forEach((item, k) => {
-        slots[r % 2 === 0 ? k : MAP_COLS - 1 - k] = item;
-      });
-      rows.push(slots);
-    }
-    return rows;
-  }, [stations]);
+  // --- TRANG 1: TRANG CHỦ ---
+  function HomePage() {
+    const [quickOrigin, setQuickOrigin] = useState(11);
+    const [quickDest, setQuickDest] = useState(9);
 
-  const filteredOrders = useMemo(() => {
-    const q = orderSearch.trim().toLowerCase();
-    return orders.filter((o) => {
-      if (orderStatusFilter !== 'all' && (o.usageStatus || 'Còn hiệu lực') !== orderStatusFilter) return false;
-      if (!q) return true;
-      return [o.id, o.customerName, o.fromStation, o.toStation].some((f) => (f || '').toLowerCase().includes(q));
-    });
-  }, [orders, orderStatusFilter, orderSearch]);
-
-  useEffect(() => {
-    if (!REMOTE || !dbReady || currentUser?.role !== 'admin' || adminTab !== 'customers') return;
-    refreshCustomers();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [adminTab, dbReady, currentUser]);
-
-  const customerRows = useMemo(() => {
-    const base = REMOTE
-      ? customers
-      : users
-          .filter((u) => u.role === 'customer')
-          .map((u) => ({ id: u.id, name: u.name, email: u.email, phone: u.phone || '', locked: Boolean(u.locked), created_at: null }));
-    const q = customerSearch.trim().toLowerCase();
-    return base
-      .map((c) => {
-        const mine = orders.filter((o) => o.userId === c.id);
-        const spent = mine.filter((o) => !o.isRefunded).reduce((sum, o) => sum + (o.totalPrice || 0), 0);
-        return { ...c, orderCount: mine.length, spent, orders: mine };
-      })
-      .filter((c) => !q || [c.name, c.email, c.phone].some((v) => (v || '').toLowerCase().includes(q)));
-  }, [customers, users, orders, customerSearch]);
-
-  const activePromoNotifications = useMemo(
-    () => promoCodes.filter((p) => p.active),
-    [promoCodes]
-  );
-
-  const unsavedPromoCount = useMemo(
-    () => activePromoNotifications.filter((p) => !savedPromos.includes(p.code)).length,
-    [activePromoNotifications, savedPromos]
-  );
-
-  const savedPromoObjects = useMemo(
-    () => promoCodes.filter((p) => p.active && savedPromos.includes(p.code)),
-    [promoCodes, savedPromos]
-  );
-
-  // ============================================================================
-  // RENDER: AUTH GATE (MANDATORY LOGIN / REGISTER)
-  // ============================================================================
-  if (!currentUser && !isAdminSite && showLanding) {
-    if (REMOTE && !dbReady && !dbError && bootWait) {
-      return (
-        <div className="min-h-screen bg-slate-900 flex items-center justify-center text-sm font-semibold text-slate-300">
-          Đang tải Metro Quý Công...
-        </div>
-      );
-    }
     return (
-      <LandingPage
-        onLogin={() => {
-          setAuthTab('login');
-          setAuthError('');
-          setShowLanding(false);
-        }}
-        onRegister={() => {
-          setAuthTab('register');
-          setAuthError('');
-          setShowLanding(false);
-        }}
-      />
+      <div className="space-y-12 pb-12">
+        <section className="relative overflow-hidden bg-gradient-to-br from-[#0B4F9F] via-[#0B5EB8] to-[#059669] text-white">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 lg:py-20 relative z-10">
+            <div className="grid lg:grid-cols-12 gap-10 items-center">
+              <div className="lg:col-span-7 space-y-6">
+                <div className="inline-flex items-center gap-2 bg-white/15 backdrop-blur-md px-3.5 py-1.5 rounded-full text-xs font-semibold tracking-wide">
+                  <Zap className="w-4 h-4 text-emerald-300" />
+                  HỆ THỐNG ĐƯỜNG SẮT ĐÔ THỊ THÔNG MINH THỦ ĐÔ
+                </div>
+                <h1 className="text-3xl sm:text-5xl font-extrabold leading-tight">
+                  Kết Nối Nhịp Sống Xanh Cùng{' '}
+                  <span className="text-emerald-300">METRO QUÝ CÔNG</span>
+                </h1>
+                <p className="text-blue-100 text-base sm:text-lg max-w-2xl leading-relaxed">
+                  Di chuyển nhanh chóng, đúng giờ, không ùn tắc với 3 tuyến đường sắt đô thị hiện đại, 22 nhà ga thông minh và hệ thống vé điện tử QR tiện lợi.
+                </p>
+                <div className="flex flex-wrap gap-3 pt-2">
+                  <button
+                    onClick={() => navigate('booking')}
+                    className="px-6 py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm shadow-lg flex items-center gap-2 transition"
+                  >
+                    <Ticket className="w-5 h-5" />
+                    Mua vé điện tử QR ngay
+                  </button>
+                  <button
+                    onClick={() => navigate('routes')}
+                    className="px-6 py-3.5 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur text-white font-semibold text-sm border border-white/25 flex items-center gap-2 transition"
+                  >
+                    <Compass className="w-5 h-5" />
+                    Tra cứu tuyến & giá vé
+                  </button>
+                </div>
+              </div>
+
+              <div className="lg:col-span-5">
+                <div className="bg-white text-slate-800 rounded-2xl p-6 shadow-2xl border border-white/20">
+                  <div className="flex items-center justify-between mb-4">
+                    <h2 className="font-bold text-lg text-[#0B4F9F] flex items-center gap-2">
+                      <Search className="w-5 h-5 text-[#059669]" />
+                      Tra cứu hành trình nhanh
+                    </h2>
+                    <span className="text-xs font-semibold bg-emerald-50 text-[#059669] px-2.5 py-1 rounded-full">
+                      3 Tuyến hoạt động
+                    </span>
+                  </div>
+
+                  <div className="space-y-3.5">
+                    <div>
+                      <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                        Ga xuất phát
+                      </label>
+                      <select
+                        value={quickOrigin}
+                        onChange={(e) => setQuickOrigin(Number(e.target.value))}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium focus:outline-none focus:border-[#0B4F9F]"
+                      >
+                        {db.stations.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name} ({s.district})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="flex justify-center -my-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const tmp = quickOrigin;
+                          setQuickOrigin(quickDest);
+                          setQuickDest(tmp);
+                        }}
+                        className="p-2 rounded-full bg-slate-100 hover:bg-blue-100 text-[#0B4F9F] transition"
+                        title="Đổi chiều ga đi / ga đến"
+                      >
+                        <ArrowRightLeft className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                        Ga đích đến
+                      </label>
+                      <select
+                        value={quickDest}
+                        onChange={(e) => setQuickDest(Number(e.target.value))}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium focus:outline-none focus:border-[#0B4F9F]"
+                      >
+                        {db.stations.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name} ({s.district})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <button
+                      onClick={() =>
+                        navigate('routes', { originId: quickOrigin, destinationId: quickDest })
+                      }
+                      className="w-full py-3 rounded-xl bg-[#0B4F9F] hover:bg-blue-800 text-white font-bold text-sm shadow-md flex items-center justify-center gap-2 transition mt-2"
+                    >
+                      Tìm lộ trình & Tính giá vé
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
+            <div>
+              <span className="text-xs font-bold uppercase tracking-wider text-[#059669]">
+                Mạng lưới vận hành thời gian thực
+              </span>
+              <h2 className="text-2xl font-extrabold text-slate-900 mt-1">
+                Các Tuyến Metro Quý Công
+              </h2>
+            </div>
+            <button
+              onClick={() => navigate('stations')}
+              className="text-sm font-semibold text-[#0B4F9F] hover:underline flex items-center gap-1"
+            >
+              Xem toàn bộ 22 nhà ga <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid md:grid-cols-3 gap-6">
+            {db.metro_lines.map((line) => {
+              const count = db.line_stations.filter((ls) => ls.lineId === line.id).length;
+              return (
+                <div
+                  key={line.id}
+                  className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm hover:shadow-md transition flex flex-col justify-between"
+                >
+                  <div>
+                    <div className="flex items-center justify-between mb-3">
+                      <span
+                        style={{ backgroundColor: line.colorHex }}
+                        className="text-white font-extrabold text-xs px-3 py-1 rounded-full"
+                      >
+                        {line.code}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">
+                        <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                        Đang vận hành
+                      </span>
+                    </div>
+                    <h3 className="font-bold text-lg text-slate-900 mb-2">{line.name}</h3>
+                    <p className="text-sm text-slate-600 leading-relaxed mb-4">
+                      {line.description}
+                    </p>
+                  </div>
+
+                  <div className="pt-4 border-t border-slate-100 space-y-2 text-xs text-slate-600">
+                    <div className="flex justify-between">
+                      <span>Giờ hoạt động:</span>
+                      <strong className="text-slate-900">{line.operatingHours}</strong>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Tần suất giãn cách:</span>
+                      <strong className="text-slate-900">{line.frequencyMinutes} phút/chuyến</strong>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Số nhà ga:</span>
+                      <strong className="text-slate-900">{count} nhà ga</strong>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="bg-gradient-to-r from-blue-50 to-emerald-50 rounded-3xl p-8 border border-blue-100">
+            <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+              <div>
+                <h2 className="text-2xl font-extrabold text-slate-900">
+                  Ưu Đãi Vé Điện Tử Nổi Bật
+                </h2>
+                <p className="text-sm text-slate-600 mt-1">
+                  Áp dụng trực tiếp mã giảm giá khi đặt vé trên hệ thống Metro Quý Công
+                </p>
+              </div>
+              <button
+                onClick={() => navigate('promotions')}
+                className="px-4 py-2.5 rounded-xl bg-white text-[#0B4F9F] font-semibold text-sm border border-blue-200 hover:bg-blue-50 transition"
+              >
+                Xem tất cả khuyến mãi
+              </button>
+            </div>
+
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {db.promotions.map((promo) => (
+                <div
+                  key={promo.id}
+                  className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-col justify-between"
+                >
+                  <div>
+                    <span className="inline-block font-mono text-xs font-bold bg-emerald-100 text-[#059669] px-2.5 py-1 rounded-lg mb-2">
+                      {promo.code}
+                    </span>
+                    <h3 className="font-bold text-slate-900 text-sm mb-1.5">{promo.title}</h3>
+                    <p className="text-xs text-slate-600 leading-relaxed">{promo.description}</p>
+                  </div>
+                  <button
+                    onClick={() => navigate('booking', { promoCode: promo.code })}
+                    className="mt-4 w-full py-2 rounded-xl bg-blue-50 hover:bg-[#0B4F9F] text-[#0B4F9F] hover:text-white font-semibold text-xs transition"
+                  >
+                    Dùng mã đặt vé
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      </div>
     );
   }
 
-  if (!currentUser) {
+  // --- TRANG 2: GIỚI THIỆU METRO ---
+  function AboutPage() {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-950 flex items-center justify-center p-4 font-sans">
-        <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl overflow-hidden border border-white/10">
-          {/* Header */}
-          <div className="bg-slate-900 text-white p-6 text-center">
-            <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-600 to-teal-500 flex items-center justify-center mx-auto mb-3 shadow-lg">
-              <Train className="w-8 h-8 text-white" />
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-10">
+        <div className="bg-gradient-to-r from-[#0B4F9F] to-[#059669] rounded-3xl p-8 sm:p-12 text-white">
+          <span className="text-xs font-bold uppercase tracking-widest bg-white/20 px-3 py-1 rounded-full">
+            Về chúng tôi
+          </span>
+          <h1 className="text-3xl sm:text-4xl font-extrabold mt-4">
+            METRO QUÝ CÔNG – Kiến Tạo Giao Thông Đô Thị Văn Minh
+          </h1>
+          <p className="mt-4 text-blue-100 max-w-3xl leading-relaxed">
+            Lấy cảm hứng từ hệ thống đường sắt đô thị Hà Nội hiện đại, METRO QUÝ CÔNG hướng tới trải nghiệm di chuyển xanh, an toàn tuyệt đối, không khí thải và số hóa 100% quy trình đặt vé bằng mã QR động.
+          </p>
+        </div>
+
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          {[
+            { icon: Train, label: 'Tuyến vận hành', value: '03 Tuyến', sub: '32,3 km đường ray tiêu chuẩn' },
+            { icon: Building2, label: 'Nhà ga thông minh', value: '22 Nhà ga', sub: '02 ga trung chuyển liên tuyến' },
+            { icon: Clock, label: 'Tỷ lệ đúng giờ', value: '99,6%', sub: 'Giãn cách 6 phút giờ cao điểm' },
+            { icon: ShieldCheck, label: 'Tiêu chuẩn an toàn', value: 'SIL-4', sub: 'Điều khiển tàu tự động CBTC' }
+          ].map((stat, idx) => (
+            <div key={idx} className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm">
+              <div className="w-12 h-12 rounded-xl bg-blue-50 text-[#0B4F9F] flex items-center justify-center mb-4">
+                <stat.icon className="w-6 h-6" />
+              </div>
+              <div className="text-2xl font-extrabold text-slate-900">{stat.value}</div>
+              <div className="font-semibold text-sm text-slate-700 mt-1">{stat.label}</div>
+              <div className="text-xs text-slate-500 mt-1">{stat.sub}</div>
             </div>
-            <h1 className="text-2xl font-extrabold tracking-tight">
-              Metro <span className="text-teal-400">Quý Công</span>
-              {isAdminSite && <span className="text-amber-400"> • Admin</span>}
-            </h1>
-            <p className="text-xs text-slate-300 mt-1">
-              {isAdminSite
-                ? 'Cổng quản trị hệ thống bán vé • Chỉ dành cho quản trị viên'
-                : 'Hệ thống bán vé tàu điện Metro Quý Công • Vui lòng đăng nhập'}
+          ))}
+        </div>
+
+        <div className="grid md:grid-cols-2 gap-8 items-center bg-white rounded-3xl p-8 border border-slate-200">
+          <div className="space-y-4">
+            <h2 className="text-2xl font-bold text-slate-900">
+              Công nghệ vé điện tử QR & Kết nối đa phương thức
+            </h2>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Hành khách không cần xếp hàng mua thẻ cứng tại quầy. Chỉ với vài thao tác trên website METRO QUÝ CÔNG, bạn có thể tra cứu tuyến đường, nhận gợi ý trung chuyển tối ưu giữa Tuyến 2A, Tuyến 3 và Tuyến 1, thanh toán trực tuyến và quét mã QR trực tiếp tại cổng soát vé tự động.
             </p>
+            <ul className="space-y-2.5 text-sm text-slate-700">
+              <li className="flex items-center gap-2.5">
+                <CheckCircle2 className="w-5 h-5 text-[#059669] shrink-0" />
+                100% nhà ga trang bị thang máy, lối đi ưu tiên cho người khuyết tật & xe nôi.
+              </li>
+              <li className="flex items-center gap-2.5">
+                <CheckCircle2 className="w-5 h-5 text-[#059669] shrink-0" />
+                Kết nối đồng bộ với mạng lưới xe buýt nhanh BRT và xe đạp công cộng.
+              </li>
+              <li className="flex items-center gap-2.5">
+                <CheckCircle2 className="w-5 h-5 text-[#059669] shrink-0" />
+                Chính sách giảm 50% vé tháng dành cho Học sinh – Sinh viên.
+              </li>
+            </ul>
+          </div>
+          <div className="bg-slate-50 rounded-2xl p-6 border border-slate-200 space-y-4">
+            <h3 className="font-bold text-slate-900">Các nút giao trung chuyển chiến lược</h3>
+            <div className="p-4 bg-white rounded-xl border border-blue-200">
+              <div className="font-bold text-[#0B4F9F] text-sm">1. Ga Trung Chuyển Cát Linh</div>
+              <p className="text-xs text-slate-600 mt-1">
+                Kết nối trực tiếp <strong>Tuyến 2A (Cát Linh – Yên Nghĩa)</strong> và{' '}
+                <strong>Tuyến 3 (Nhổn – Ga Hà Nội)</strong> cùng tuyến xe buýt nhanh BRT 01.
+              </p>
+            </div>
+            <div className="p-4 bg-white rounded-xl border border-emerald-200">
+              <div className="font-bold text-[#059669] text-sm">2. Ga Trung Chuyển Hà Nội</div>
+              <p className="text-xs text-slate-600 mt-1">
+                Kết nối ngầm <strong>Tuyến 3</strong>, <strong>Tuyến 1 (Hồ Hoàn Kiếm – Giáp Bát)</strong> và Ga Đường sắt Quốc gia Hà Nội.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // --- TRANG 3: TRA CỨU TUYẾN ĐƯỜNG ---
+  function RouteSearchPage() {
+    const [originId, setOriginId] = useState(routeState.params?.originId || 11);
+    const [destinationId, setDestinationId] = useState(routeState.params?.destinationId || 9);
+
+    const route = useMemo(
+      () => findMetroRoute(originId, destinationId, db),
+      [originId, destinationId, db]
+    );
+
+    return (
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
+            Tra Cứu Tuyến Đường & Giá Vé
+          </h1>
+          <p className="text-sm text-slate-600 mt-1">
+            Chọn ga xuất phát và ga đích đến để xem chi tiết lộ trình, ga trung chuyển, thời gian và giá vé.
+          </p>
+        </div>
+
+        <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm">
+          <div className="grid md:grid-cols-11 gap-4 items-end">
+            <div className="md:col-span-5">
+              <label className="block text-xs font-bold uppercase text-slate-500 mb-1.5">
+                Ga đi (Xuất phát)
+              </label>
+              <select
+                value={originId}
+                onChange={(e) => setOriginId(Number(e.target.value))}
+                className="w-full px-4 py-3 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:border-[#0B4F9F]"
+              >
+                {db.stations.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.code} - {s.name} ({s.district})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="md:col-span-1 flex justify-center">
+              <button
+                type="button"
+                onClick={() => {
+                  const t = originId;
+                  setOriginId(destinationId);
+                  setDestinationId(t);
+                }}
+                className="p-3 rounded-xl bg-blue-50 hover:bg-blue-100 text-[#0B4F9F] transition"
+                title="Đảo chiều ga"
+              >
+                <ArrowRightLeft className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="md:col-span-5">
+              <label className="block text-xs font-bold uppercase text-slate-500 mb-1.5">
+                Ga đến (Đích đến)
+              </label>
+              <select
+                value={destinationId}
+                onChange={(e) => setDestinationId(Number(e.target.value))}
+                className="w-full px-4 py-3 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:border-[#0B4F9F]"
+              >
+                {db.stations.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.code} - {s.name} ({s.district})
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
-          {/* Tabs */}
-          <div className="flex border-b border-slate-200 bg-slate-50">
-            <button
-              type="button"
-              onClick={() => {
-                setAuthTab('login');
-                setAuthError('');
-              }}
-              className={`flex-1 py-3.5 text-sm font-bold transition-all ${
-                authTab === 'login'
-                  ? 'text-blue-700 border-b-2 border-blue-700 bg-white'
-                  : 'text-slate-500 hover:text-slate-700'
-              }`}
-            >
-              Đăng nhập
-            </button>
-            {!isAdminSite && (
-            <button
-              type="button"
-              onClick={() => {
-                setAuthTab('register');
-                setAuthError('');
-              }}
-              className={`flex-1 py-3.5 text-sm font-bold transition-all ${
-                authTab === 'register'
-                  ? 'text-blue-700 border-b-2 border-blue-700 bg-white'
-                  : 'text-slate-500 hover:text-slate-700'
-              }`}
-            >
-              Đăng ký
-            </button>
-            )}
+          <div className="mt-4 pt-4 border-t border-slate-100 flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-slate-500 font-medium">Gợi ý nhanh:</span>
+            {[
+              { label: 'Cát Linh ➔ Yên Nghĩa (Tuyến 2A)', o: 1, d: 10 },
+              { label: 'Nhổn ➔ Ga Hà Nội (Tuyến 3)', o: 11, d: 19 },
+              { label: 'Nhổn ➔ Hà Đông (Trung chuyển Cát Linh)', o: 11, d: 9 },
+              { label: 'Hồ Hoàn Kiếm ➔ Giáp Bát (Tuyến 1)', o: 20, d: 22 }
+            ].map((item, idx) => (
+              <button
+                key={idx}
+                onClick={() => {
+                  setOriginId(item.o);
+                  setDestinationId(item.d);
+                }}
+                className="px-3 py-1.5 rounded-full bg-slate-100 hover:bg-blue-100 text-slate-700 hover:text-[#0B4F9F] font-medium transition"
+              >
+                {item.label}
+              </button>
+            ))}
           </div>
+        </div>
 
-          <div className="p-6 sm:p-8">
-            {authError && (
-              <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-                <span>{authError}</span>
+        {originId === destinationId ? (
+          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-6 text-amber-800 flex items-center gap-3">
+            <AlertTriangle className="w-6 h-6 shrink-0" />
+            <span className="text-sm font-medium">
+              Ga xuất phát và ga đích đến đang trùng nhau. Vui lòng chọn hai nhà ga khác nhau.
+            </span>
+          </div>
+        ) : route ? (
+          <div className="space-y-6">
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-white rounded-2xl p-5 border border-slate-200">
+                <div className="text-xs text-slate-500 font-semibold uppercase">Hình thức di chuyển</div>
+                <div className="text-lg font-extrabold text-slate-900 mt-1">
+                  {route.isTransfer ? 'Trung chuyển 1 lần' : 'Đi thẳng 1 tuyến'}
+                </div>
+                <div className="text-xs text-[#059669] font-medium mt-1">
+                  {route.isTransfer ? `Đổi tàu tại ${route.transferStation.name}` : 'Không cần đổi tàu'}
+                </div>
+              </div>
+
+              <div className="bg-white rounded-2xl p-5 border border-slate-200">
+                <div className="text-xs text-slate-500 font-semibold uppercase">Số ga & Quãng đường</div>
+                <div className="text-lg font-extrabold text-slate-900 mt-1">
+                  {route.stopsCount} ga ({route.distanceKm} km)
+                </div>
+                <div className="text-xs text-slate-500 mt-1">
+                  {route.intermediateStations.length} ga trung gian
+                </div>
+              </div>
+
+              <div className="bg-white rounded-2xl p-5 border border-slate-200">
+                <div className="text-xs text-slate-500 font-semibold uppercase">Thời gian dự kiến</div>
+                <div className="text-lg font-extrabold text-[#0B4F9F] mt-1">
+                  ~ {route.estimatedMinutes} phút
+                </div>
+                <div className="text-xs text-slate-500 mt-1">Chưa bao gồm thời gian chờ tàu</div>
+              </div>
+
+              <div className="bg-gradient-to-br from-[#0B4F9F] to-[#059669] text-white rounded-2xl p-5 shadow-md">
+                <div className="text-xs text-blue-100 font-semibold uppercase">Giá vé lượt</div>
+                <div className="text-2xl font-extrabold mt-1">{formatCurrency(route.singleFare)}</div>
+                <button
+                  onClick={() =>
+                    navigate('booking', {
+                      originId: route.origin.id,
+                      destinationId: route.destination.id,
+                      ticketTypeId: 1
+                    })
+                  }
+                  className="mt-2.5 w-full py-2 rounded-xl bg-white text-[#0B4F9F] font-bold text-xs hover:bg-blue-50 transition"
+                >
+                  Đặt vé tuyến này ngay
+                </button>
+              </div>
+            </div>
+
+            {route.intermediateStations.length > 0 && (
+              <div className="bg-white rounded-2xl p-5 border border-slate-200">
+                <div className="text-xs font-bold uppercase text-slate-500 mb-2.5">
+                  Các ga trung gian đi qua ({route.intermediateStations.length} ga):
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {route.intermediateStations.map((st) => (
+                    <span
+                      key={st.id}
+                      className={`text-xs px-3 py-1.5 rounded-lg font-medium border ${
+                        route.transferStation?.id === st.id
+                          ? 'bg-amber-50 border-amber-300 text-amber-800 font-bold'
+                          : 'bg-slate-50 border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      {st.name}
+                    </span>
+                  ))}
+                </div>
               </div>
             )}
 
-            {authTab === 'login' ? (
-              <form onSubmit={handleLogin} className="space-y-4">
+            <RouteDiagram route={route} />
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
+  // --- TRANG 4: DANH SÁCH NHÀ GA ---
+  function StationsPage() {
+    const [searchTerm, setSearchTerm] = useState('');
+    const [selectedLineId, setSelectedLineId] = useState('ALL');
+
+    const filteredStations = useMemo(() => {
+      return db.stations.filter((st) => {
+        const matchesSearch =
+          st.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          st.district.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          st.code.toLowerCase().includes(searchTerm.toLowerCase());
+
+        if (!matchesSearch) return false;
+        if (selectedLineId === 'ALL') return true;
+        return db.line_stations.some(
+          (ls) => ls.stationId === st.id && ls.lineId === Number(selectedLineId)
+        );
+      });
+    }, [searchTerm, selectedLineId, db]);
+
+    return (
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-6">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
+            Hệ Thống 22 Nhà Ga Metro Quý Công
+          </h1>
+          <p className="text-sm text-slate-600 mt-1">
+            Tra cứu địa chỉ, tuyến kết nối và các tiện ích công cộng tại từng nhà ga.
+          </p>
+        </div>
+
+        <div className="bg-white rounded-2xl p-4 border border-slate-200 flex flex-col sm:flex-row gap-4">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Tìm theo tên ga, quận/huyện hoặc mã ga (VD: Cát Linh, Cầu Giấy)..."
+              className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-[#0B4F9F]"
+            />
+          </div>
+          <select
+            value={selectedLineId}
+            onChange={(e) => setSelectedLineId(e.target.value)}
+            className="px-4 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:border-[#0B4F9F]"
+          >
+            <option value="ALL">Tất cả các tuyến (22 ga)</option>
+            {db.metro_lines.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.code} - {l.shortName}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {filteredStations.map((st) => {
+            const stationLines = db.line_stations
+              .filter((ls) => ls.stationId === st.id)
+              .map((ls) => db.metro_lines.find((l) => l.id === ls.lineId));
+
+            return (
+              <div
+                key={st.id}
+                className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm hover:shadow-md transition flex flex-col justify-between"
+              >
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 uppercase mb-1.5">
-                    Email tài khoản
-                  </label>
-                  <div className="relative">
-                    <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                    <input
-                      type="email"
-                      required
-                      value={loginEmail}
-                      onChange={(e) => setLoginEmail(e.target.value)}
-                      placeholder={isAdminSite ? 'admin@metroquycong.vn' : 'khachhang@metroquycong.vn'}
-                      className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
-                    />
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <span className="font-mono text-xs font-bold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-md">
+                      {st.code}
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {st.isInterchange && (
+                        <span className="text-[11px] font-bold bg-amber-100 text-amber-800 px-2.5 py-0.5 rounded-full">
+                          Ga trung chuyển
+                        </span>
+                      )}
+                      {stationLines.map(
+                        (line) =>
+                          line && (
+                            <span
+                              key={line.id}
+                              style={{ backgroundColor: line.colorHex }}
+                              className="text-[11px] font-bold text-white px-2.5 py-0.5 rounded-full"
+                            >
+                              {line.code}
+                            </span>
+                          )
+                      )}
+                    </div>
                   </div>
-                </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 uppercase mb-1.5">
-                    Mật khẩu
-                  </label>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                    <input
-                      type="password"
-                      required
-                      value={loginPassword}
-                      onChange={(e) => setLoginPassword(e.target.value)}
-                      placeholder="••••••"
-                      className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
-                    />
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  className="w-full py-3 rounded-xl bg-gradient-to-r from-blue-700 to-teal-600 text-white font-bold text-sm shadow-lg hover:opacity-95 transition-all"
-                >
-                  Đăng nhập Metro Quý Công
-                </button>
-
-                {/* Quick Demo Fill */}
-                <div className="pt-4 border-t border-slate-100">
-                  <p className="text-[11px] font-bold text-slate-400 uppercase text-center mb-2.5">
-                    Đăng nhập nhanh tài khoản mẫu
+                  <h3 className="text-lg font-bold text-slate-900">{st.name}</h3>
+                  <p className="text-xs text-slate-500 flex items-start gap-1.5 mt-1">
+                    <MapPin className="w-4 h-4 text-[#0B4F9F] shrink-0 mt-0.5" />
+                    <span>
+                      {st.address} • <strong>Quận {st.district}</strong>
+                    </span>
                   </p>
-                  <div className="grid grid-cols-1 gap-2.5">
-                    {isAdminSite ? (
-                    <button
-                      type="button"
-                      onClick={() => handleQuickFillDemo('admin')}
-                      className="py-2 px-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold transition-all border border-amber-200 flex items-center justify-center gap-1.5"
-                    >
-                      <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                      <span>Admin mẫu</span>
-                    </button>
-                    ) : (
-                    <button
-                      type="button"
-                      onClick={() => handleQuickFillDemo('customer')}
-                      className="py-2 px-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold transition-all border border-blue-200 flex items-center justify-center gap-1.5"
-                    >
-                      <User className="w-3.5 h-3.5 shrink-0" />
-                      <span>Khách hàng mẫu</span>
-                    </button>
-                    )}
+
+                  <div className="mt-4 flex flex-wrap gap-1.5">
+                    {st.facilities.map((fac, i) => (
+                      <span
+                        key={i}
+                        className="text-[11px] bg-blue-50 text-[#0B4F9F] px-2.5 py-1 rounded-md font-medium"
+                      >
+                        {fac}
+                      </span>
+                    ))}
                   </div>
                 </div>
-              </form>
-            ) : (
-              <form onSubmit={handleRegister} className="space-y-3.5">
+
+                <div className="mt-5 pt-3 border-t border-slate-100 flex gap-2">
+                  <button
+                    onClick={() => navigate('routes', { originId: st.id, destinationId: st.id === 1 ? 10 : 1 })}
+                    className="flex-1 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs transition"
+                  >
+                    Tra cứu từ ga này
+                  </button>
+                  <button
+                    onClick={() => navigate('booking', { originId: st.id })}
+                    className="flex-1 py-2 rounded-xl bg-[#0B4F9F] hover:bg-blue-800 text-white font-semibold text-xs transition"
+                  >
+                    Đặt vé từ ga này
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  // --- TRANG 5: BẢNG GIÁ VÉ ---
+  function FaresPage() {
+    return (
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+        <div className="text-center max-w-2xl mx-auto">
+          <span className="text-xs font-bold uppercase tracking-wider text-[#059669]">
+            Chính sách giá vé minh bạch
+          </span>
+          <h1 className="text-2xl sm:text-4xl font-extrabold text-slate-900 mt-1">
+            Bảng Giá Vé Metro Quý Công
+          </h1>
+          <p className="text-sm text-slate-600 mt-2">
+            Đa dạng lựa chọn từ vé lượt linh hoạt đến vé ngày, vé tháng và ưu đãi 50% dành cho Học sinh – Sinh viên.
+          </p>
+        </div>
+
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          {db.ticket_types.map((tt) => (
+            <div
+              key={tt.id}
+              className={`bg-white rounded-3xl p-6 border shadow-sm flex flex-col justify-between relative ${
+                tt.code === 'DAY' ? 'border-[#0B4F9F] ring-2 ring-[#0B4F9F]/20' : 'border-slate-200'
+              }`}
+            >
+              <div>
+                {tt.badgeText && (
+                  <span
+                    className={`inline-block text-xs font-bold px-3 py-1 rounded-full mb-4 ${
+                      tt.code === 'STUDENT'
+                        ? 'bg-emerald-100 text-[#059669]'
+                        : 'bg-blue-100 text-[#0B4F9F]'
+                    }`}
+                  >
+                    {tt.badgeText}
+                  </span>
+                )}
+                <h3 className="text-xl font-bold text-slate-900">{tt.name}</h3>
+                <div className="mt-3 flex items-baseline gap-1">
+                  <span className="text-3xl font-extrabold text-[#0B4F9F]">
+                    {tt.code === 'SINGLE' ? '8.000đ' : formatCurrency(tt.basePrice)}
+                  </span>
+                  <span className="text-xs text-slate-500">
+                    /{tt.code === 'SINGLE' ? 'từ/lượt' : tt.validityHours === 24 ? '24 giờ' : '30 ngày'}
+                  </span>
+                </div>
+                <p className="text-sm text-slate-600 mt-4 leading-relaxed">{tt.description}</p>
+              </div>
+
+              <button
+                onClick={() => navigate('booking', { ticketTypeId: tt.id })}
+                className="mt-6 w-full py-3 rounded-xl bg-gradient-to-r from-[#0B4F9F] to-[#059669] hover:opacity-95 text-white font-bold text-sm shadow-sm transition"
+              >
+                Chọn mua loại vé này
+              </button>
+            </div>
+          ))}
+        </div>
+
+        <div className="bg-white rounded-2xl p-6 border border-slate-200 space-y-3">
+          <h3 className="font-bold text-slate-900">Quy định tính giá vé lượt & Miễn giảm</h3>
+          <ul className="text-sm text-slate-600 space-y-2 list-disc pl-5">
+            <li>
+              <strong>Vé lượt tiêu chuẩn:</strong> Giá mở cửa 8.000đ cho chặng đầu tiên, cộng thêm 1.500đ mỗi ga tiếp theo và tối đa không quá 22.000đ/lượt trên toàn mạng lưới.
+            </li>
+            <li>
+              <strong>Trẻ em dưới 6 tuổi, người cao tuổi trên 60 tuổi và người khuyết tật:</strong> Được miễn phí vé khi xuất trình giấy tờ hợp lệ tại quầy hỗ trợ nhà ga.
+            </li>
+            <li>
+              <strong>Vé tháng ưu tiên HSSV:</strong> Áp dụng cho học sinh phổ thông, sinh viên đại học/cao đẳng chính quy khi nhập mã thẻ HSSV hợp lệ.
+            </li>
+          </ul>
+        </div>
+      </div>
+    );
+  }
+
+  // --- TRANG 6: ĐĂNG KÝ ---
+  function RegisterPage() {
+    const [form, setForm] = useState({
+      fullName: '',
+      email: '',
+      phone: '',
+      password: '',
+      confirmPassword: ''
+    });
+    const [isStudent, setIsStudent] = useState(false);
+    const [schoolSelect, setSchoolSelect] = useState('');
+    const [customSchool, setCustomSchool] = useState('');
+    const [studentCode, setStudentCode] = useState('');
+    const [cardImage, setCardImage] = useState('');
+
+    const handleSubmit = (e) => {
+      e.preventDefault();
+      if (form.password.length < 6) {
+        showToast('error', 'Mật khẩu phải có ít nhất 6 ký tự.');
+        return;
+      }
+      if (form.password !== form.confirmPassword) {
+        showToast('error', 'Mật khẩu xác nhận không khớp.');
+        return;
+      }
+
+      const resolvedSchool =
+        schoolSelect === '__OTHER__' ? customSchool.trim() : schoolSelect.trim();
+
+      if (isStudent) {
+        if (!resolvedSchool) {
+          showToast('error', 'Vui lòng chọn hoặc nhập tên trường của bạn.');
+          return;
+        }
+        if (!studentCode.trim()) {
+          showToast('error', 'Vui lòng nhập Mã số sinh viên / Mã thẻ học sinh.');
+          return;
+        }
+        if (!cardImage) {
+          showToast('error', 'Vui lòng tải lên ảnh thẻ sinh viên / học sinh để xác thực.');
+          return;
+        }
+      }
+
+      const emailExists = db.users.some(
+        (u) => u.email.toLowerCase() === form.email.trim().toLowerCase()
+      );
+      if (emailExists) {
+        showToast('error', 'Email này đã được đăng ký tài khoản Metro Quý Công.');
+        return;
+      }
+
+      const phoneExists = db.users.some((u) => u.phone.trim() === form.phone.trim());
+      if (phoneExists) {
+        showToast('error', 'Số điện thoại này đã được sử dụng cho tài khoản khác.');
+        return;
+      }
+
+      const newUser = {
+        id: db.users.length + 1,
+        fullName: form.fullName.trim(),
+        email: form.email.trim().toLowerCase(),
+        phone: form.phone.trim(),
+        passwordHash: form.password,
+        isStudent,
+        schoolName: isStudent ? resolvedSchool : '',
+        studentCode: isStudent ? studentCode.trim().toUpperCase() : '',
+        studentCardImage: isStudent ? cardImage : '',
+        active: true,
+        createdAt: new Date().toISOString()
+      };
+
+      setDb((prev) => ({
+        ...prev,
+        users: [...prev.users, newUser]
+      }));
+
+      handleLoginSuccess(newUser, routeState.params);
+    };
+
+    return (
+      <div className="max-w-xl mx-auto px-4 py-12">
+        <div className="bg-white rounded-3xl p-8 border border-slate-200 shadow-lg">
+          <div className="text-center mb-6">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-[#059669] flex items-center justify-center mx-auto mb-3">
+              <UserPlus className="w-6 h-6" />
+            </div>
+            <h1 className="text-2xl font-extrabold text-slate-900">Đăng Ký Tài Khoản</h1>
+            <p className="text-sm text-slate-500 mt-1">
+              Tạo tài khoản hành khách METRO QUÝ CÔNG để đặt và quản lý vé điện tử QR
+            </p>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label className="block text-xs font-bold uppercase text-slate-600 mb-1">
+                Họ và tên *
+              </label>
+              <input
+                type="text"
+                required
+                value={form.fullName}
+                onChange={(e) => setForm({ ...form, fullName: e.target.value })}
+                placeholder="Nguyễn Văn A"
+                className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-[#0B4F9F]"
+              />
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-bold uppercase text-slate-600 mb-1">
+                  Email *
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={form.email}
+                  onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  placeholder="ten@email.com"
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-[#0B4F9F]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold uppercase text-slate-600 mb-1">
+                  Số điện thoại *
+                </label>
+                <input
+                  type="tel"
+                  required
+                  value={form.phone}
+                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                  placeholder="09xxxxxxxx"
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-[#0B4F9F]"
+                />
+              </div>
+            </div>
+
+            <div className="pt-1">
+              <label className="flex items-center gap-3 p-3.5 rounded-2xl border border-slate-200 hover:border-emerald-300 bg-slate-50 cursor-pointer transition">
+                <input
+                  type="checkbox"
+                  checked={isStudent}
+                  onChange={(e) => setIsStudent(e.target.checked)}
+                  className="w-4 h-4 accent-[#059669] rounded"
+                />
+                <div className="flex-1">
+                  <div className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                    <GraduationCap className="w-4 h-4 text-[#059669]" />
+                    Tôi là Học sinh – Sinh viên
+                  </div>
+                  <div className="text-xs text-slate-500">
+                    Xác thực thẻ HSSV ngay để hưởng ưu đãi giảm 50% Vé Tháng Ưu Tiên
+                  </div>
+                </div>
+              </label>
+            </div>
+
+            {isStudent && (
+              <StudentVerificationFields
+                schoolSelect={schoolSelect}
+                setSchoolSelect={setSchoolSelect}
+                customSchool={customSchool}
+                setCustomSchool={setCustomSchool}
+                studentCode={studentCode}
+                setStudentCode={setStudentCode}
+                cardImage={cardImage}
+                setCardImage={setCardImage}
+                onToast={showToast}
+              />
+            )}
+
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-bold uppercase text-slate-600 mb-1">
+                  Mật khẩu *
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={form.password}
+                  onChange={(e) => setForm({ ...form, password: e.target.value })}
+                  placeholder="Tối thiểu 6 ký tự"
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-[#0B4F9F]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold uppercase text-slate-600 mb-1">
+                  Xác nhận mật khẩu *
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={form.confirmPassword}
+                  onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })}
+                  placeholder="Nhập lại mật khẩu"
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-[#0B4F9F]"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-3 rounded-xl bg-[#059669] hover:bg-emerald-700 text-white font-bold text-sm shadow-md transition mt-2"
+            >
+              Hoàn tất đăng ký
+            </button>
+          </form>
+
+          <p className="text-center text-sm text-slate-600 mt-6">
+            Đã có tài khoản?{' '}
+            <button
+              onClick={() => navigate('login', routeState.params)}
+              className="text-[#0B4F9F] font-bold hover:underline"
+            >
+              Đăng nhập ngay
+            </button>
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // --- TRANG 7: ĐĂNG NHẬP ---
+  function LoginPage() {
+    const [identifier, setIdentifier] = useState('');
+    const [password, setPassword] = useState('');
+
+    const handleSubmit = (e) => {
+      e.preventDefault();
+      const user = db.users.find(
+        (u) =>
+          (u.email.toLowerCase() === identifier.trim().toLowerCase() ||
+            u.phone === identifier.trim()) &&
+          u.passwordHash === password
+      );
+
+      if (!user) {
+        showToast('error', 'Email/Số điện thoại hoặc mật khẩu không chính xác.');
+        return;
+      }
+      if (user.active === false) {
+        showToast('error', 'Tài khoản đã bị khóa. Vui lòng liên hệ hotline 1900 6886.');
+        return;
+      }
+
+      handleLoginSuccess(user, routeState.params);
+    };
+
+    return (
+      <div className="max-w-md mx-auto px-4 py-12">
+        <div className="bg-white rounded-3xl p-8 border border-slate-200 shadow-lg">
+          <div className="text-center mb-6">
+            <div className="w-12 h-12 rounded-2xl bg-blue-100 text-[#0B4F9F] flex items-center justify-center mx-auto mb-3">
+              <LogIn className="w-6 h-6" />
+            </div>
+            <h1 className="text-2xl font-extrabold text-slate-900">Đăng Nhập</h1>
+            <p className="text-sm text-slate-500 mt-1">
+              Truy cập hệ thống đặt vé điện tử METRO QUÝ CÔNG
+            </p>
+          </div>
+
+          <div className="mb-6 p-3.5 rounded-2xl bg-blue-50/80 border border-blue-100 space-y-2">
+            <div className="text-xs font-bold text-[#0B4F9F] flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5" />
+              Trải nghiệm nhanh với tài khoản mẫu (1-click):
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setIdentifier('khachhang@metroquycong.vn');
+                  setPassword('123456');
+                }}
+                className="px-3 py-2 rounded-xl bg-white hover:bg-blue-100 text-xs font-semibold text-slate-700 border border-blue-200 transition text-left"
+              >
+                <div className="font-bold text-[#0B4F9F]">Khách hàng</div>
+                <div className="text-[11px] text-slate-500 truncate">Nguyễn Văn An</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIdentifier('sinhvien@metroquycong.vn');
+                  setPassword('123456');
+                }}
+                className="px-3 py-2 rounded-xl bg-white hover:bg-emerald-50 text-xs font-semibold text-slate-700 border border-emerald-200 transition text-left"
+              >
+                <div className="font-bold text-[#059669]">Sinh viên HSSV</div>
+                <div className="text-[11px] text-slate-500 truncate">Trần Minh Châu</div>
+              </button>
+            </div>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label className="block text-xs font-bold uppercase text-slate-600 mb-1">
+                Email hoặc Số điện thoại
+              </label>
+              <input
+                type="text"
+                required
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+                placeholder="khachhang@metroquycong.vn"
+                className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-[#0B4F9F]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold uppercase text-slate-600 mb-1">
+                Mật khẩu
+              </label>
+              <input
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••"
+                className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-[#0B4F9F]"
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-3 rounded-xl bg-[#0B4F9F] hover:bg-blue-800 text-white font-bold text-sm shadow-md transition"
+            >
+              Đăng nhập hệ thống
+            </button>
+          </form>
+
+          <p className="text-center text-sm text-slate-600 mt-6">
+            Chưa có tài khoản hành khách?{' '}
+            <button
+              onClick={() => navigate('register', routeState.params)}
+              className="text-[#059669] font-bold hover:underline"
+            >
+              Đăng ký mới
+            </button>
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // --- TRANG 8: MUA VÉ ---
+  function BookingPage() {
+    const [ticketTypeId, setTicketTypeId] = useState(routeState.params?.ticketTypeId || 1);
+    const [originId, setOriginId] = useState(routeState.params?.originId || 1);
+    const [destinationId, setDestinationId] = useState(routeState.params?.destinationId || 9);
+    const [quantity, setQuantity] = useState(1);
+
+    const initialSchoolIsPreset = HANOI_SCHOOLS.includes(currentUser?.schoolName || '');
+    const [schoolSelect, setSchoolSelect] = useState(
+      currentUser?.schoolName
+        ? initialSchoolIsPreset
+          ? currentUser.schoolName
+          : '__OTHER__'
+        : ''
+    );
+    const [customSchool, setCustomSchool] = useState(
+      currentUser?.schoolName && !initialSchoolIsPreset ? currentUser.schoolName : ''
+    );
+    const [studentCodeInput, setStudentCodeInput] = useState(currentUser?.studentCode || '');
+    const [studentCardImage, setStudentCardImage] = useState(currentUser?.studentCardImage || '');
+
+    const [promoInput, setPromoInput] = useState(routeState.params?.promoCode || '');
+    const [appliedPromo, setAppliedPromo] = useState(null);
+    const [note, setNote] = useState('');
+
+    const selectedTicketType = useMemo(
+      () => db.ticket_types.find((t) => t.id === Number(ticketTypeId)) || db.ticket_types[0],
+      [ticketTypeId, db.ticket_types]
+    );
+
+    const routeInfo = useMemo(
+      () => findMetroRoute(originId, destinationId, db),
+      [originId, destinationId, db]
+    );
+
+    useEffect(() => {
+      if (routeState.params?.promoCode) {
+        const found = db.promotions.find(
+          (p) => p.code.toUpperCase() === routeState.params.promoCode.toUpperCase()
+        );
+        if (found) setAppliedPromo(found);
+      }
+    }, [routeState.params, db.promotions]);
+
+    const unitPrice = useMemo(() => {
+      if (selectedTicketType.code === 'SINGLE') {
+        return routeInfo ? routeInfo.singleFare : 8000;
+      }
+      return selectedTicketType.basePrice;
+    }, [selectedTicketType, routeInfo]);
+
+    const subtotal = unitPrice * quantity;
+
+    const discountAmount = useMemo(() => {
+      if (!appliedPromo) return 0;
+      if (subtotal < appliedPromo.minOrderAmount) return 0;
+      if (appliedPromo.discountType === 'FIXED') {
+        return Math.min(appliedPromo.discountValue, subtotal);
+      }
+      const pct = Math.round((subtotal * appliedPromo.discountValue) / 100);
+      return Math.min(pct, appliedPromo.maxDiscountAmount, subtotal);
+    }, [appliedPromo, subtotal]);
+
+    const finalAmount = Math.max(0, subtotal - discountAmount);
+
+    const handleApplyPromo = () => {
+      const cleanCode = promoInput.trim().toUpperCase();
+      if (!cleanCode) {
+        setAppliedPromo(null);
+        return;
+      }
+      const found = db.promotions.find((p) => p.code === cleanCode);
+      if (!found) {
+        showToast('error', `Mã khuyến mãi "${cleanCode}" không tồn tại.`);
+        setAppliedPromo(null);
+        return;
+      }
+      if (subtotal < found.minOrderAmount) {
+        showToast(
+          'warning',
+          `Mã ${found.code} yêu cầu giá trị đơn hàng tối thiểu ${formatCurrency(found.minOrderAmount)}.`
+        );
+        return;
+      }
+      setAppliedPromo(found);
+      showToast('success', `Đã áp dụng mã giảm giá ${found.code}!`);
+    };
+
+    const handleCreateOrder = () => {
+      if (originId === destinationId) {
+        showToast('error', 'Ga xuất phát và ga đích đến không được trùng nhau.');
+        return;
+      }
+
+      const resolvedSchool =
+        schoolSelect === '__OTHER__' ? customSchool.trim() : schoolSelect.trim();
+
+      if (selectedTicketType.requiresStudentId) {
+        if (!resolvedSchool) {
+          showToast('error', 'Vui lòng chọn hoặc nhập Tên trường học của bạn.');
+          return;
+        }
+        if (!studentCodeInput.trim()) {
+          showToast('error', 'Vui lòng nhập Mã số sinh viên / Mã thẻ học sinh.');
+          return;
+        }
+        if (!studentCardImage) {
+          showToast('error', 'Vui lòng tải lên ảnh thẻ Học sinh - Sinh viên để xác thực.');
+          return;
+        }
+      }
+
+      setConfirmModal({
+        title: 'Xác nhận đặt vé điện tử',
+        message: `Bạn xác nhận tạo đơn đặt ${quantity} x "${selectedTicketType.name}" với tổng thanh toán ${formatCurrency(
+          finalAmount
+        )}?`,
+        confirmText: 'Tạo đơn & Thanh toán',
+        onConfirm: () => {
+          const newOrderId = db.orders.length + 1;
+          const orderCode = `MQC-ORD-2026${String(newOrderId).padStart(4, '0')}`;
+          const nowIso = new Date().toISOString();
+          const isHssvOrder = selectedTicketType.requiresStudentId;
+
+          const newOrder = {
+            id: newOrderId,
+            orderCode,
+            userId: currentUser.id,
+            ticketTypeId: selectedTicketType.id,
+            originStationId: Number(originId),
+            destinationStationId: Number(destinationId),
+            quantity,
+            unitPrice,
+            discountAmount,
+            finalAmount,
+            promoCode: appliedPromo && discountAmount > 0 ? appliedPromo.code : null,
+            status: 'PENDING',
+            passengerNote: note.trim(),
+            studentSchool: isHssvOrder ? resolvedSchool : '',
+            studentCode: isHssvOrder ? studentCodeInput.trim().toUpperCase() : '',
+            studentCardImage: isHssvOrder ? studentCardImage : '',
+            createdAt: nowIso
+          };
+
+          const createdTickets = Array.from({ length: quantity }, (_, idx) => {
+            const tId = db.tickets.length + idx + 1;
+            const ticketCode = `MQC-TK-${Math.floor(10000000 + Math.random() * 89999999)}`;
+            const qrToken = `METROQC|${ticketCode}|USER${currentUser.id}|PENDING|${Math.random()
+              .toString(36)
+              .substring(2, 10)
+              .toUpperCase()}`;
+            return {
+              id: tId,
+              ticketCode,
+              qrToken,
+              orderId: newOrderId,
+              userId: currentUser.id,
+              ticketTypeId: selectedTicketType.id,
+              originStationId: Number(originId),
+              destinationStationId: Number(destinationId),
+              passengerName: currentUser.fullName,
+              studentSchool: isHssvOrder ? resolvedSchool : '',
+              studentCode: isHssvOrder ? studentCodeInput.trim().toUpperCase() : '',
+              studentCardImage: isHssvOrder ? studentCardImage : '',
+              validFrom: null,
+              validUntil: null,
+              status: 'PENDING_PAYMENT',
+              createdAt: nowIso
+            };
+          });
+
+          setDb((prev) => ({
+            ...prev,
+            users: isHssvOrder
+              ? prev.users.map((u) =>
+                  u.id === currentUser.id
+                    ? {
+                        ...u,
+                        isStudent: true,
+                        schoolName: resolvedSchool,
+                        studentCode: studentCodeInput.trim().toUpperCase(),
+                        studentCardImage: studentCardImage
+                      }
+                    : u
+                )
+              : prev.users,
+            orders: [newOrder, ...prev.orders],
+            tickets: [...createdTickets, ...prev.tickets]
+          }));
+
+          showToast('success', `Đã tạo đơn hàng ${orderCode}. Vui lòng hoàn tất thanh toán!`);
+          navigate('payment', { orderCode });
+        }
+      });
+    };
+
+    return (
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+        <div className="mb-6">
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
+            Đặt Vé Điện Tử Metro Quý Công
+          </h1>
+          <p className="text-sm text-slate-600 mt-1">
+            Chọn loại vé, hành trình và mã ưu đãi. Vé QR sẽ được kích hoạt ngay sau khi xác nhận thanh toán.
+          </p>
+        </div>
+
+        <div className="grid lg:grid-cols-12 gap-8 items-start">
+          <div className="lg:col-span-7 space-y-6">
+            <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm">
+              <h2 className="font-bold text-slate-900 mb-4 flex items-center gap-2">
+                <span className="w-6 h-6 rounded-full bg-[#0B4F9F] text-white text-xs flex items-center justify-center">
+                  1
+                </span>
+                Chọn loại vé
+              </h2>
+              <div className="grid sm:grid-cols-2 gap-3">
+                {db.ticket_types.map((tt) => {
+                  const active = tt.id === Number(ticketTypeId);
+                  return (
+                    <button
+                      type="button"
+                      key={tt.id}
+                      onClick={() => setTicketTypeId(tt.id)}
+                      className={`p-4 rounded-xl border text-left transition ${
+                        active
+                          ? 'border-[#0B4F9F] bg-blue-50/70 ring-2 ring-[#0B4F9F]/20'
+                          : 'border-slate-200 hover:border-blue-300'
+                      }`}
+                    >
+                      <div className="flex justify-between items-center">
+                        <span className="font-bold text-sm text-slate-900">{tt.name}</span>
+                        {tt.badgeText && (
+                          <span className="text-[10px] font-bold bg-emerald-100 text-[#059669] px-2 py-0.5 rounded-full">
+                            {tt.badgeText}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-sm font-extrabold text-[#0B4F9F] mt-1">
+                        {tt.code === 'SINGLE' ? 'Từ 8.000đ / lượt' : formatCurrency(tt.basePrice)}
+                      </div>
+                      <p className="text-xs text-slate-500 mt-1 line-clamp-2">{tt.description}</p>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {selectedTicketType.requiresStudentId && (
+                <div className="mt-4">
+                  <StudentVerificationFields
+                    schoolSelect={schoolSelect}
+                    setSchoolSelect={setSchoolSelect}
+                    customSchool={customSchool}
+                    setCustomSchool={setCustomSchool}
+                    studentCode={studentCodeInput}
+                    setStudentCode={setStudentCodeInput}
+                    cardImage={studentCardImage}
+                    setCardImage={setStudentCardImage}
+                    onToast={showToast}
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4">
+              <h2 className="font-bold text-slate-900 flex items-center gap-2">
+                <span className="w-6 h-6 rounded-full bg-[#0B4F9F] text-white text-xs flex items-center justify-center">
+                  2
+                </span>
+                Chọn ga xuất phát, ga đến & số lượng
+              </h2>
+
+              <div className="grid sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 uppercase mb-1">
-                    Họ và tên
+                  <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                    Ga xuất phát
+                  </label>
+                  <select
+                    value={originId}
+                    onChange={(e) => setOriginId(Number(e.target.value))}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold"
+                  >
+                    {db.stations.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.district})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                    Ga đích đến
+                  </label>
+                  <select
+                    value={destinationId}
+                    onChange={(e) => setDestinationId(Number(e.target.value))}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold"
+                  >
+                    {db.stations.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.district})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                    Số lượng vé (1 - 10)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={quantity}
+                    onChange={(e) =>
+                      setQuantity(Math.min(10, Math.max(1, Number(e.target.value) || 1)))
+                    }
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                    Ghi chú hành khách (Tùy chọn)
                   </label>
                   <input
                     type="text"
-                    required
-                    value={regName}
-                    onChange={(e) => setRegName(e.target.value)}
-                    placeholder="Vũ Quý Công"
-                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    placeholder="VD: Đi công tác, đi học..."
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 uppercase mb-1">
-                    Email
-                  </label>
+              </div>
+            </div>
+          </div>
+
+          <div className="lg:col-span-5">
+            <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-md space-y-5 sticky top-24">
+              <h3 className="font-extrabold text-lg text-slate-900 border-b border-slate-100 pb-3">
+                Tóm tắt đơn đặt vé
+              </h3>
+
+              <div className="space-y-2.5 text-sm">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Hành khách:</span>
+                  <strong className="text-slate-900">{currentUser?.fullName}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Loại vé:</span>
+                  <strong className="text-slate-900">{selectedTicketType.name}</strong>
+                </div>
+                {selectedTicketType.requiresStudentId && (
+                  <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs space-y-1">
+                    <div className="flex justify-between">
+                      <span className="text-emerald-800">Trường học:</span>
+                      <strong className="text-emerald-950 text-right max-w-[180px] truncate">
+                        {(schoolSelect === '__OTHER__' ? customSchool : schoolSelect) || 'Chưa chọn'}
+                      </strong>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-emerald-800">Mã sinh viên:</span>
+                      <strong className="font-mono text-emerald-950">
+                        {studentCodeInput || 'Chưa nhập'}
+                      </strong>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-emerald-800">Ảnh thẻ HSSV:</span>
+                      <strong className={studentCardImage ? 'text-[#059669]' : 'text-rose-600'}>
+                        {studentCardImage ? '✓ Đã tải lên' : '✕ Chưa tải lên'}
+                      </strong>
+                    </div>
+                  </div>
+                )}
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Hành trình:</span>
+                  <strong className="text-slate-900 text-right">
+                    {db.stations.find((s) => s.id === Number(originId))?.name} ➔{' '}
+                    {db.stations.find((s) => s.id === Number(destinationId))?.name}
+                  </strong>
+                </div>
+                {routeInfo && (
+                  <div className="flex justify-between text-xs text-slate-500">
+                    <span>Quãng đường & Thời gian:</span>
+                    <span>
+                      {routeInfo.stopsCount} ga ({routeInfo.distanceKm} km) • ~{routeInfo.estimatedMinutes} phút
+                    </span>
+                  </div>
+                )}
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Đơn giá x Số lượng:</span>
+                  <span className="font-semibold">
+                    {formatCurrency(unitPrice)} x {quantity}
+                  </span>
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-slate-100">
+                <label className="block text-xs font-bold uppercase text-slate-500 mb-1.5">
+                  Mã khuyến mãi
+                </label>
+                <div className="flex gap-2">
                   <input
-                    type="email"
-                    required
-                    value={regEmail}
-                    onChange={(e) => setRegEmail(e.target.value)}
-                    placeholder="quycong@metroquycong.vn"
-                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    type="text"
+                    value={promoInput}
+                    onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                    placeholder="Nhập mã (VD: CHAOBANMOI)"
+                    className="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-mono uppercase"
                   />
+                  <button
+                    type="button"
+                    onClick={handleApplyPromo}
+                    className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition"
+                  >
+                    Áp dụng
+                  </button>
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 uppercase mb-1">
-                    Mật khẩu
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    value={regPassword}
-                    onChange={(e) => setRegPassword(e.target.value)}
-                    placeholder="Tối thiểu 6 ký tự"
-                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
-                  />
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {db.promotions.map((p) => (
+                    <button
+                      type="button"
+                      key={p.id}
+                      onClick={() => setPromoInput(p.code)}
+                      className="text-[11px] font-mono bg-emerald-50 hover:bg-emerald-100 text-[#059669] px-2 py-0.5 rounded border border-emerald-200"
+                    >
+                      {p.code}
+                    </button>
+                  ))}
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 uppercase mb-1">
-                    Xác nhận mật khẩu
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    value={regConfirm}
-                    onChange={(e) => setRegConfirm(e.target.value)}
-                    placeholder="Nhập lại mật khẩu"
-                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
-                  />
+              </div>
+
+              <div className="pt-3 border-t border-slate-100 space-y-2 text-sm">
+                <div className="flex justify-between text-slate-600">
+                  <span>Tạm tính:</span>
+                  <span>{formatCurrency(subtotal)}</span>
                 </div>
+                <div className="flex justify-between text-[#059669] font-medium">
+                  <span>Giảm giá khuyến mãi:</span>
+                  <span>- {formatCurrency(discountAmount)}</span>
+                </div>
+                <div className="flex justify-between items-center pt-2 border-t border-slate-200">
+                  <span className="font-bold text-slate-900">Tổng thanh toán:</span>
+                  <span className="text-2xl font-extrabold text-[#0B4F9F]">
+                    {formatCurrency(finalAmount)}
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleCreateOrder}
+                className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#0B4F9F] to-[#059669] hover:opacity-95 text-white font-bold text-sm shadow-lg transition"
+              >
+                Xác nhận đặt vé & Chuyển thanh toán
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // --- TRANG 9: THANH TOÁN MÔ PHỎNG ---
+  function PaymentPage() {
+    const orderCode = routeState.params?.orderCode;
+    const order =
+      db.orders.find((o) => o.orderCode === orderCode && o.userId === currentUser?.id) ||
+      db.orders.find((o) => o.userId === currentUser?.id && o.status === 'PENDING') ||
+      db.orders.find((o) => o.userId === currentUser?.id);
+
+    const [method, setMethod] = useState('QR_BANKING');
+    const [provider, setProvider] = useState('VietQR - Ngân hàng MB Bank');
+    const [processing, setProcessing] = useState(false);
+
+    if (!order) {
+      return (
+        <div className="max-w-xl mx-auto px-4 py-16 text-center space-y-4">
+          <Ticket className="w-14 h-14 text-slate-300 mx-auto" />
+          <h2 className="text-xl font-bold text-slate-800">Không tìm thấy đơn hàng cần thanh toán</h2>
+          <button
+            onClick={() => navigate('booking')}
+            className="px-6 py-3 rounded-xl bg-[#0B4F9F] text-white font-semibold text-sm"
+          >
+            Đặt vé mới ngay
+          </button>
+        </div>
+      );
+    }
+
+    const ticketType = db.ticket_types.find((t) => t.id === order.ticketTypeId);
+    const origin = db.stations.find((s) => s.id === order.originStationId);
+    const dest = db.stations.find((s) => s.id === order.destinationStationId);
+    const latestPayment = db.payments.find((p) => p.orderId === order.id);
+
+    const simulatePaymentAction = (outcome) => {
+      setProcessing(true);
+      setTimeout(() => {
+        const nowIso = new Date().toISOString();
+        const txCode = `PAY-MQC-${Math.floor(100000 + Math.random() * 899999)}`;
+
+        if (outcome === 'SUCCESS') {
+          const validHours = ticketType?.validityHours || 24;
+          const validUntilIso = new Date(Date.now() + validHours * 3600 * 1000).toISOString();
+
+          setDb((prev) => ({
+            ...prev,
+            orders: prev.orders.map((o) =>
+              o.id === order.id ? { ...o, status: 'PAID' } : o
+            ),
+            tickets: prev.tickets.map((t) =>
+              t.orderId === order.id
+                ? {
+                    ...t,
+                    status: 'ACTIVE',
+                    validFrom: nowIso,
+                    validUntil: validUntilIso,
+                    qrToken: t.qrToken.replace('|PENDING|', '|ACTIVE|')
+                  }
+                : t
+            ),
+            payments: [
+              {
+                id: prev.payments.length + 1,
+                transactionCode: txCode,
+                orderId: order.id,
+                paymentMethod: method,
+                providerName: provider,
+                amount: order.finalAmount,
+                status: 'SUCCESS',
+                failureReason: null,
+                paidAt: nowIso,
+                createdAt: nowIso
+              },
+              ...prev.payments
+            ]
+          }));
+          setProcessing(false);
+          showToast('success', 'Thanh toán thành công! Vé điện tử QR của bạn đã được kích hoạt.');
+        } else if (outcome === 'FAIL') {
+          setDb((prev) => ({
+            ...prev,
+            payments: [
+              {
+                id: prev.payments.length + 1,
+                transactionCode: txCode,
+                orderId: order.id,
+                paymentMethod: method,
+                providerName: provider,
+                amount: order.finalAmount,
+                status: 'FAILED',
+                failureReason: 'Mô phỏng lỗi: Ngân hàng từ chối hoặc hết thời gian chờ OTP.',
+                paidAt: null,
+                createdAt: nowIso
+              },
+              ...prev.payments
+            ]
+          }));
+          setProcessing(false);
+          showToast('error', 'Thanh toán mô phỏng thất bại. Bạn có thể thử thanh toán lại.');
+        }
+      }, 1300);
+    };
+
+    const handleCancelOrder = () => {
+      setConfirmModal({
+        title: 'Hủy giao dịch đặt vé',
+        message: `Bạn có chắc chắn muốn hủy đơn hàng ${order.orderCode}? Các vé liên quan sẽ bị vô hiệu hóa.`,
+        confirmText: 'Xác nhận hủy đơn',
+        variant: 'danger',
+        onConfirm: () => {
+          setDb((prev) => ({
+            ...prev,
+            orders: prev.orders.map((o) =>
+              o.id === order.id ? { ...o, status: 'CANCELLED' } : o
+            ),
+            tickets: prev.tickets.map((t) =>
+              t.orderId === order.id ? { ...t, status: 'CANCELLED' } : t
+            )
+          }));
+          showToast('info', `Đã hủy đơn hàng ${order.orderCode}.`);
+        }
+      });
+    };
+
+    return (
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-6">
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-start gap-3 text-amber-900">
+          <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+          <div className="text-xs sm:text-sm">
+            <strong>Cổng thanh toán mô phỏng Demo MVP:</strong> Không kết nối tài khoản ngân hàng thật. Hệ thống <strong>không tự động đánh dấu thành công</strong> cho tới khi bạn bấm nút xác nhận thanh toán bên dưới.
+          </div>
+        </div>
+
+        <div className="grid md:grid-cols-12 gap-6">
+          <div className="md:col-span-6 bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <span className="font-mono text-sm font-bold text-[#0B4F9F]">{order.orderCode}</span>
+              <span
+                className={`text-xs font-bold px-3 py-1 rounded-full ${
+                  order.status === 'PAID'
+                    ? 'bg-emerald-100 text-[#059669]'
+                    : order.status === 'CANCELLED'
+                    ? 'bg-rose-100 text-rose-700'
+                    : 'bg-amber-100 text-amber-800'
+                }`}
+              >
+                {order.status === 'PAID'
+                  ? 'ĐÃ THANH TOÁN'
+                  : order.status === 'CANCELLED'
+                  ? 'ĐÃ HỦY'
+                  : 'CHỜ THANH TOÁN'}
+              </span>
+            </div>
+
+            <div className="space-y-2.5 text-sm">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Loại vé:</span>
+                <strong>{ticketType?.name}</strong>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Hành trình:</span>
+                <strong>
+                  {origin?.name} ➔ {dest?.name}
+                </strong>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Số lượng:</span>
+                <strong>{order.quantity} vé</strong>
+              </div>
+              {order.promoCode && (
+                <div className="flex justify-between text-[#059669]">
+                  <span>Mã giảm giá ({order.promoCode}):</span>
+                  <strong>- {formatCurrency(order.discountAmount)}</strong>
+                </div>
+              )}
+              <div className="flex justify-between items-center pt-3 border-t border-slate-100">
+                <span className="font-bold text-slate-900">Số tiền cần thanh toán:</span>
+                <span className="text-2xl font-extrabold text-[#0B4F9F]">
+                  {formatCurrency(order.finalAmount)}
+                </span>
+              </div>
+            </div>
+
+            {latestPayment && latestPayment.status === 'FAILED' && order.status === 'PENDING' && (
+              <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs space-y-1">
+                <div className="font-bold flex items-center gap-1.5">
+                  <XCircle className="w-4 h-4" /> Giao dịch gần nhất thất bại ({latestPayment.transactionCode})
+                </div>
+                <p>{latestPayment.failureReason}</p>
+              </div>
+            )}
+          </div>
+
+          <div className="md:col-span-6 bg-white rounded-2xl p-6 border border-slate-200 shadow-sm">
+            {order.status === 'PAID' ? (
+              <div className="text-center py-6 space-y-4">
+                <div className="w-16 h-16 rounded-full bg-emerald-100 text-[#059669] flex items-center justify-center mx-auto">
+                  <CheckCircle2 className="w-10 h-10" />
+                </div>
+                <h3 className="text-xl font-extrabold text-slate-900">Thanh Toán Thành Công!</h3>
+                <p className="text-sm text-slate-600">
+                  Đơn hàng <strong>{order.orderCode}</strong> đã được xác nhận. Mã QR vé điện tử đã sẵn sàng sử dụng.
+                </p>
+                <div className="flex flex-col gap-2.5 pt-2">
+                  <button
+                    onClick={() => navigate('tickets')}
+                    className="w-full py-3 rounded-xl bg-[#059669] hover:bg-emerald-700 text-white font-bold text-sm shadow-md transition"
+                  >
+                    Xem Vé Điện Tử QR Ngay
+                  </button>
+                  <button
+                    onClick={() => navigate('history')}
+                    className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-sm transition"
+                  >
+                    Xem lịch sử giao dịch
+                  </button>
+                </div>
+              </div>
+            ) : order.status === 'CANCELLED' ? (
+              <div className="text-center py-8 space-y-4">
+                <XCircle className="w-14 h-14 text-rose-500 mx-auto" />
+                <h3 className="text-lg font-bold text-slate-900">Đơn hàng đã bị hủy</h3>
                 <button
-                  type="submit"
-                  className="w-full py-3 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-sm shadow-lg transition-all"
+                  onClick={() => navigate('booking')}
+                  className="px-6 py-2.5 rounded-xl bg-[#0B4F9F] text-white font-semibold text-sm"
                 >
-                  Đăng ký Metro Quý Công
+                  Đặt đơn vé mới
                 </button>
-              </form>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMethod('QR_BANKING');
+                      setProvider('VietQR - Ngân hàng MB Bank');
+                    }}
+                    className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition ${
+                      method === 'QR_BANKING'
+                        ? 'border-[#0B4F9F] bg-blue-50 text-[#0B4F9F]'
+                        : 'border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    <Landmark className="w-4 h-4" />
+                    QR Banking
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMethod('E_WALLET');
+                      setProvider('Ví điện tử MoMo / ZaloPay Demo');
+                    }}
+                    className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition ${
+                      method === 'E_WALLET'
+                        ? 'border-[#059669] bg-emerald-50 text-[#059669]'
+                        : 'border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    <Wallet className="w-4 h-4" />
+                    Ví điện tử
+                  </button>
+                </div>
+
+                <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200 flex flex-col items-center text-center">
+                  <UniqueQrSvg
+                    value={`PAY|${order.orderCode}|${order.finalAmount}|${method}`}
+                    size={150}
+                  />
+                  <div className="text-xs font-bold text-slate-800 mt-3">{provider}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Nội dung CK: <span className="font-mono font-bold">{order.orderCode}</span>
+                  </div>
+                </div>
+
+                {processing ? (
+                  <div className="py-6 text-center space-y-2 bg-blue-50 rounded-xl border border-blue-100">
+                    <RefreshCw className="w-7 h-7 text-[#0B4F9F] animate-spin mx-auto" />
+                    <div className="text-sm font-bold text-[#0B4F9F]">
+                      Đang xử lý giao dịch thanh toán...
+                    </div>
+                    <div className="text-xs text-slate-500">Vui lòng không đóng trình duyệt</div>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => simulatePaymentAction('SUCCESS')}
+                      className="w-full py-3 rounded-xl bg-[#059669] hover:bg-emerald-700 text-white font-bold text-sm shadow-md transition"
+                    >
+                      Xác nhận thanh toán thành công
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => simulatePaymentAction('FAIL')}
+                      className="w-full py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 font-semibold text-xs transition"
+                    >
+                      Mô phỏng thanh toán thất bại
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCancelOrder}
+                      className="w-full py-2 rounded-xl text-rose-600 hover:bg-rose-50 font-semibold text-xs transition"
+                    >
+                      Hủy giao dịch
+                    </button>
+                  </div>
+                )}
+              </div>
             )}
           </div>
         </div>
@@ -1904,1951 +3493,1213 @@ export default function App({ mode = 'customer' }) {
     );
   }
 
-  // ============================================================================
-  // RENDER: MAIN APPLICATION (CUSTOMER & ADMIN PORTALS)
-  // ============================================================================
-  return (
-    <div className="min-h-screen bg-slate-50 text-slate-800 font-sans flex flex-col">
-      {/* Trạng thái kết nối máy chủ (Supabase) */}
-      {REMOTE && !dbReady && !dbError && (
-        <div className="fixed inset-0 z-[60] bg-white/90 flex items-center justify-center text-sm font-semibold text-slate-600">
-          Đang tải dữ liệu từ máy chủ Metro Quý Công...
-        </div>
-      )}
-      {REMOTE && dbError && (
-        <div className="bg-rose-600 text-white text-sm font-semibold px-4 py-2 flex items-center justify-between gap-3">
-          <span>{dbError}</span>
-          <button type="button" className="underline" onClick={() => setDbError('')}>
-            Đóng
+  // --- TRANG 10: VÉ ĐIỆN TỬ QR ---
+  function TicketsPage() {
+    const [zoomTicket, setZoomTicket] = useState(null);
+    const [gateChecked, setGateChecked] = useState(false);
+
+    const userTickets = useMemo(
+      () => db.tickets.filter((t) => t.userId === currentUser?.id),
+      [db.tickets, currentUser]
+    );
+
+    return (
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
+              Ví Vé Điện Tử QR Của Tôi
+            </h1>
+            <p className="text-sm text-slate-600 mt-1">
+              Mỗi vé sở hữu một mã QR định danh duy nhất dùng để quét trực tiếp tại cổng soát vé tự động.
+            </p>
+          </div>
+          <button
+            onClick={() => navigate('booking')}
+            className="px-5 py-2.5 rounded-xl bg-[#0B4F9F] hover:bg-blue-800 text-white font-bold text-sm shadow-sm transition"
+          >
+            + Mua thêm vé mới
           </button>
         </div>
-      )}
 
-      {/* Toast Notification */}
-      {toast && (
-        <div
-          className={`fixed bottom-5 right-5 z-50 px-4 py-3 rounded-2xl shadow-xl border flex items-center gap-2.5 text-sm font-semibold transition-all ${
-            toast.type === 'error'
-              ? 'bg-rose-600 text-white border-rose-500'
-              : 'bg-slate-900 text-white border-slate-700'
-          }`}
-        >
-          {toast.type === 'error' ? (
-            <AlertTriangle className="w-4 h-4 text-rose-200" />
-          ) : (
-            <CheckCircle2 className="w-4 h-4 text-teal-400" />
-          )}
-          <span>{toast.message}</span>
-        </div>
-      )}
-
-      {/* Ticket QR Inspection Modal */}
-      {inspectedTicket && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 space-y-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold uppercase tracking-wider text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg">
-                Metro Quý Công • Vé QR
-              </span>
-              <button
-                type="button"
-                onClick={() => setInspectedTicket(null)}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="flex flex-col items-center text-center">
-              <TicketQRCode code={inspectedTicket.id} size={172} />
-              <p className="text-base font-extrabold text-slate-900 mt-3">{inspectedTicket.id}</p>
-              <span
-                className={`mt-1.5 px-3 py-1 rounded-full text-xs font-bold ${
-                  (inspectedTicket.usageStatus || 'Còn hiệu lực') === 'Còn hiệu lực'
-                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                    : 'bg-slate-100 text-slate-600 border border-slate-200'
-                }`}
-              >
-                {inspectedTicket.usageStatus || 'Còn hiệu lực'}
-              </span>
-            </div>
-
-            <div className="bg-slate-50 rounded-2xl p-3.5 text-xs space-y-2 border border-slate-100">
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-500">Hành khách:</span>
-                <span className="font-bold text-slate-900">{inspectedTicket.customerName}</span>
-              </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-500">Hành trình:</span>
-                <span className="font-bold text-slate-900 text-right">
-                  {inspectedTicket.fromStation} → {inspectedTicket.toStation}
-                </span>
-              </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-500">Loại vé:</span>
-                <span className="font-bold text-blue-700">
-                  {inspectedTicket.ticketType} (x{inspectedTicket.quantity})
-                  {inspectedTicket.isStudent ? ' • Sinh viên' : ''}
-                </span>
-              </div>
-              {inspectedTicket.isStudent && (
-                <div className="flex justify-between gap-2">
-                  <span className="text-slate-500">Trường / MSSV:</span>
-                  <span className="font-bold text-indigo-700 text-right">
-                    {inspectedTicket.studentUniversity} ({inspectedTicket.studentIdCode})
-                  </span>
-                </div>
-              )}
-              {inspectedTicket.promoCode && (
-                <div className="flex justify-between gap-2">
-                  <span className="text-slate-500">Mã giảm giá:</span>
-                  <span className="font-bold text-emerald-700">
-                    {inspectedTicket.promoCode} (-{inspectedTicket.promoDiscount?.toLocaleString('vi-VN')}đ)
-                  </span>
-                </div>
-              )}
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-500">Thanh toán:</span>
-                <span className="font-bold text-slate-900">
-                  {inspectedTicket.totalPrice.toLocaleString('vi-VN')}đ ({inspectedTicket.paymentMethod})
-                </span>
-              </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-500">Ngày mua:</span>
-                <span className="font-semibold text-slate-700">{inspectedTicket.createdAt}</span>
-              </div>
-            </div>
-
-            <div className="bg-rose-50 border border-rose-200 rounded-xl px-3 py-2 text-[11px] font-bold text-rose-700 text-center">
-              {inspectedTicket.usageStatus === 'Đã hoàn tiền'
-                ? 'Vé đã hoàn tiền • Không còn hiệu lực'
-                : `Hỗ trợ hoàn tiền trong vòng ${getRefundWindowLabel(inspectedTicket.ticketType)} nếu chưa quét qua cổng`}
-            </div>
-
+        {userTickets.length === 0 ? (
+          <div className="bg-white rounded-3xl p-12 border border-slate-200 text-center space-y-4">
+            <QrCode className="w-16 h-16 text-slate-300 mx-auto" />
+            <h3 className="text-lg font-bold text-slate-800">Bạn chưa có vé điện tử nào</h3>
             <button
-              type="button"
-              disabled={inspectedTicket.isRefunded}
-              onClick={() => handleToggleGateScan(inspectedTicket.id)}
-              className={`w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all ${
-                inspectedTicket.isRefunded
-                  ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
-                  : 'bg-slate-900 hover:bg-slate-800 text-white'
-              }`}
+              onClick={() => navigate('booking')}
+              className="px-6 py-3 rounded-xl bg-[#059669] text-white font-bold text-sm"
             >
-              <ScanLine className="w-4 h-4 text-teal-400" />
-              Mô phỏng quét QR qua cổng ga
+              Đặt vé điện tử ngay
             </button>
           </div>
-        </div>
-      )}
+        ) : (
+          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {userTickets.map((tk) => {
+              const tt = db.ticket_types.find((x) => x.id === tk.ticketTypeId);
+              const origin = db.stations.find((s) => s.id === tk.originStationId);
+              const dest = db.stations.find((s) => s.id === tk.destinationStationId);
+              const order = db.orders.find((o) => o.id === tk.orderId);
 
-      {/* Payment QR Modal (đặt vé mới) */}
-      {accountOpen && (
-        <div className="fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 my-4">
-            <div className="p-5 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-                <User className="w-5 h-5 text-blue-700" /> Tài khoản của tôi
-              </h3>
-              <button type="button" onClick={() => setAccountOpen(false)} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <form onSubmit={handleSaveProfile} className="p-5 space-y-3 border-b border-slate-100">
-              <p className="text-xs font-extrabold text-slate-500 uppercase">Thông tin cá nhân</p>
-              <div>
-                <label className="block text-xs font-bold text-slate-600 uppercase mb-1.5">Email (không đổi được)</label>
-                <input type="email" disabled value={currentUser.email || ''} className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm bg-slate-50 text-slate-500" />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-600 uppercase mb-1.5">Họ và tên</label>
-                <input type="text" value={profName} onChange={(e) => setProfName(e.target.value)} className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-600 uppercase mb-1.5">Số điện thoại</label>
-                <input type="tel" value={profPhone} onChange={(e) => setProfPhone(e.target.value)} placeholder="VD: 0912345678" className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
-              </div>
-              {accountMsg && accountMsg.section === 'profile' && (
-                  <p className={`text-xs font-semibold ${accountMsg.type === 'ok' ? 'text-emerald-700' : 'text-rose-600'}`}>{accountMsg.text}</p>
-                )}
-              <button type="submit" className="w-full py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow">
-                Lưu thông tin
-              </button>
-            </form>
-            <form onSubmit={handleChangePassword} className="p-5 space-y-3">
-              <p className="text-xs font-extrabold text-slate-500 uppercase flex items-center gap-1.5">
-                <KeyRound className="w-3.5 h-3.5" /> Đổi mật khẩu
-              </p>
-              <div>
-                <label className="block text-xs font-bold text-slate-600 uppercase mb-1.5">Mật khẩu hiện tại</label>
-                <input type="password" value={pwOld} onChange={(e) => setPwOld(e.target.value)} className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-600 uppercase mb-1.5">Mật khẩu mới</label>
-                <input type="password" value={pwNew} onChange={(e) => setPwNew(e.target.value)} placeholder="Tối thiểu 6 ký tự" className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-600 uppercase mb-1.5">Nhập lại mật khẩu mới</label>
-                <input type="password" value={pwNew2} onChange={(e) => setPwNew2(e.target.value)} className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
-              </div>
-              {accountMsg && accountMsg.section === 'password' && (
-                  <p className={`text-xs font-semibold ${accountMsg.type === 'ok' ? 'text-emerald-700' : 'text-rose-600'}`}>{accountMsg.text}</p>
-                )}
-              <button type="submit" className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow">
-                Đổi mật khẩu
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {paymentPending && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[92vh] overflow-y-auto">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold uppercase tracking-wider text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg">
-                Thanh toán • {paymentPending.id}
-              </span>
-              <button
-                type="button"
-                onClick={() => setPaymentPending(null)}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="space-y-2">
-              <h3 className="text-base font-extrabold text-slate-900">Quét mã QR để thanh toán</h3>
-              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 space-y-1.5 text-xs">
-                <div className="flex justify-between gap-3">
-                  <span className="text-slate-500">Ga đi</span>
-                  <span className="font-bold text-slate-900 text-right">{paymentPending.fromStation}</span>
-                </div>
-                <div className="flex justify-between gap-3">
-                  <span className="text-slate-500">Ga đến</span>
-                  <span className="font-bold text-slate-900 text-right">{paymentPending.toStation}</span>
-                </div>
-                <div className="flex justify-between gap-3">
-                  <span className="text-slate-500">Loại vé</span>
-                  <span className="font-bold text-slate-900 text-right">{paymentPending.ticketType} × {paymentPending.quantity}</span>
-                </div>
-                {paymentPending.promoCode && (
-                  <div className="flex justify-between gap-3">
-                    <span className="text-slate-500">Mã {paymentPending.promoCode}</span>
-                    <span className="font-bold text-emerald-700 text-right">-{paymentPending.promoDiscount?.toLocaleString('vi-VN')}đ</span>
-                  </div>
-                )}
-              </div>
-            </div>
-            <PaymentStep
-              key={paymentPending.id}
-              code={paymentPending.id}
-              amount={paymentPending.totalPrice}
-              method={paymentPending.paymentMethod}
-              promoCode={paymentPending.promoCode}
-              onSuccess={handleConfirmPayment}
-              onCancel={() => {
-                setPaymentPending(null);
-                showToast('Đã hủy thanh toán. Chưa có khoản tiền nào bị trừ.', 'error');
-              }}
-            />
-          </div>
-        </div>
-      )}
-
-      {/* Add Extra Trip Confirmation Modal */}
-      {addTripTicket && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[92vh] overflow-y-auto">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold uppercase tracking-wider text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg">
-                Thêm chuyến • {addTripTicket.id}
-              </span>
-              <button
-                type="button"
-                onClick={() => setAddTripTicket(null)}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="space-y-2">
-              <h3 className="text-base font-extrabold text-slate-900">
-                Mua bổ sung thêm 1 chuyến đi
-              </h3>
-              <p className="text-xs text-slate-600">
-                Hành trình: <span className="font-bold text-slate-900">{addTripTicket.fromStation} → {addTripTicket.toStation}</span>
-              </p>
-              <div className="bg-blue-50 border border-blue-200 rounded-2xl p-3.5 text-xs space-y-1.5">
-                <div className="flex justify-between">
-                  <span className="text-slate-600">Số chuyến còn lại hiện tại:</span>
-                  <span className="font-bold text-slate-900">{addTripTicket.remainingTrips ?? addTripTicket.quantity} chuyến</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-600">Số tiền cần trả thêm:</span>
-                  <span className="font-extrabold text-blue-700">+{getExtraTripPrice(addTripTicket).toLocaleString('vi-VN')}đ</span>
-                </div>
-              </div>
-            </div>
-            <PaymentStep
-              key={`${addTripTicket.id}-${addTripTicket.addedTrips || 0}`}
-              code={`${addTripTicket.id}-T${(addTripTicket.addedTrips || 0) + 1}`}
-              amount={getExtraTripPrice(addTripTicket)}
-              method={addTripTicket.paymentMethod || 'QR Banking'}
-              note={
-                <p className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5">
-                  Chuyến mua thêm được hoàn tiền cùng vé nếu còn trong thời hạn hoàn tiền và vé chưa quét qua cổng.
-                </p>
-              }
-              onSuccess={() => handleConfirmAddTrip(addTripTicket.id)}
-              onCancel={() => {
-                setAddTripTicket(null);
-                showToast('Đã hủy mua thêm chuyến. Chưa có khoản tiền nào bị trừ.', 'error');
-              }}
-            />
-          </div>
-        </div>
-      )}
-
-      {/* Edit Station Modal (Admin) */}
-      {editingStation && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <form onSubmit={handleSaveStation} className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 space-y-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold uppercase tracking-wider text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg">
-                Sửa nhà ga • {editingStation.id}
-              </span>
-              <button type="button" onClick={() => setEditingStation(null)} className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Tên nhà ga</label>
-              <input
-                type="text"
-                required
-                value={editingStation.name}
-                onChange={(e) => setEditingStation((prev) => ({ ...prev, name: e.target.value }))}
-                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Giờ hoạt động</label>
-              <input
-                type="text"
-                value={editingStation.hours}
-                onChange={(e) => setEditingStation((prev) => ({ ...prev, hours: e.target.value }))}
-                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <button type="button" onClick={() => setEditingStation(null)} className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">
-                Hủy
-              </button>
-              <button type="submit" className="py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow">
-                Lưu thay đổi
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Edit Promo Modal (Admin) */}
-      {editingPromo && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <form onSubmit={handleSaveEditedPromo} className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 space-y-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold uppercase tracking-wider text-teal-700 bg-teal-50 px-2.5 py-1 rounded-lg">
-                Sửa mã • {editingPromo.code}
-              </span>
-              <button type="button" onClick={() => setEditingPromo(null)} className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Loại giảm</label>
-                <select
-                  value={editingPromo.type}
-                  onChange={(e) => setEditingPromo((prev) => ({ ...prev, type: e.target.value }))}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
+              return (
+                <div
+                  key={tk.id}
+                  className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden flex flex-col justify-between"
                 >
-                  <option value="percent">Phần trăm (%)</option>
-                  <option value="fixed">Số tiền (VNĐ)</option>
-                </select>
+                  <div
+                    className={`p-4 text-white flex items-center justify-between ${
+                      tk.status === 'ACTIVE'
+                        ? 'bg-gradient-to-r from-[#0B4F9F] to-[#059669]'
+                        : tk.status === 'PENDING_PAYMENT'
+                        ? 'bg-amber-600'
+                        : 'bg-slate-500'
+                    }`}
+                  >
+                    <div>
+                      <div className="text-[11px] uppercase tracking-wider opacity-80">
+                        METRO QUÝ CÔNG E-TICKET
+                      </div>
+                      <div className="font-bold text-sm">{tt?.name}</div>
+                    </div>
+                    <span className="text-[11px] font-bold bg-white/20 px-2.5 py-1 rounded-full">
+                      {tk.status === 'ACTIVE'
+                        ? 'SẴN SÀNG SỬ DỤNG'
+                        : tk.status === 'PENDING_PAYMENT'
+                        ? 'CHỜ THANH TOÁN'
+                        : 'ĐÃ HỦY'}
+                    </span>
+                  </div>
+
+                  <div className="p-5 flex flex-col items-center text-center space-y-4">
+                    <div className="relative">
+                      <UniqueQrSvg
+                        value={tk.qrToken}
+                        size={156}
+                        className={tk.status !== 'ACTIVE' ? 'opacity-30 grayscale' : ''}
+                      />
+                      {tk.status !== 'ACTIVE' && (
+                        <div className="absolute inset-0 flex items-center justify-center">
+                          <span className="bg-slate-900/80 text-white text-xs font-bold px-3 py-1 rounded-lg">
+                            Chưa kích hoạt
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <div className="font-mono text-xs font-bold text-[#0B4F9F]">{tk.ticketCode}</div>
+                      <div className="font-bold text-slate-900 text-base mt-1">
+                        {origin?.name} ➔ {dest?.name}
+                      </div>
+                      <div className="text-xs text-slate-500 mt-1">
+                        Hành khách: <strong>{tk.passengerName}</strong>
+                      </div>
+                      {tk.studentCode && (
+                        <div className="mt-2 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-left space-y-1">
+                          <div className="text-[11px] font-bold text-[#059669] flex items-center justify-between">
+                            <span className="flex items-center gap-1">
+                              <GraduationCap className="w-3.5 h-3.5" />
+                              MSSV: {tk.studentCode}
+                            </span>
+                            {tk.studentCardImage && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setGateChecked(false);
+                                  setZoomTicket({ tk, tt, origin, dest });
+                                }}
+                                className="underline text-[#0B4F9F] hover:text-blue-800"
+                              >
+                                Xem thẻ SV
+                              </button>
+                            )}
+                          </div>
+                          {tk.studentSchool && (
+                            <div className="text-[11px] text-slate-600 truncate">
+                              Trường: <strong>{tk.studentSchool}</strong>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      <div className="text-[11px] text-slate-500 mt-1">
+                        Hiệu lực đến: {formatDateTime(tk.validUntil)}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="p-4 bg-slate-50 border-t border-slate-100">
+                    {tk.status === 'ACTIVE' ? (
+                      <button
+                        onClick={() => {
+                          setGateChecked(false);
+                          setZoomTicket({ tk, tt, origin, dest });
+                        }}
+                        className="w-full py-2.5 rounded-xl bg-[#0B4F9F] hover:bg-blue-800 text-white font-bold text-xs flex items-center justify-center gap-2 transition"
+                      >
+                        <QrCode className="w-4 h-4" />
+                        Phóng to mã QR quét cổng
+                      </button>
+                    ) : tk.status === 'PENDING_PAYMENT' && order ? (
+                      <button
+                        onClick={() => navigate('payment', { orderCode: order.orderCode })}
+                        className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs transition"
+                      >
+                        Thanh toán ngay để kích hoạt
+                      </button>
+                    ) : (
+                      <div className="text-center text-xs text-slate-400 py-1">Vé đã bị hủy</div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {zoomTicket && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-sm p-4">
+            <div className="bg-white rounded-3xl max-w-sm w-full p-6 text-center space-y-4 shadow-2xl">
+              <div className="flex justify-between items-center">
+                <span className="text-xs font-bold uppercase text-[#059669]">
+                  Thẻ lên tàu điện tử
+                </span>
+                <button
+                  onClick={() => setZoomTicket(null)}
+                  className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex justify-center">
+                <UniqueQrSvg value={zoomTicket.tk.qrToken} size={220} />
+              </div>
+
+              <div>
+                <div className="font-mono text-sm font-extrabold text-[#0B4F9F]">
+                  {zoomTicket.tk.ticketCode}
+                </div>
+                <div className="font-bold text-slate-900 mt-1">
+                  {zoomTicket.origin?.name} ➔ {zoomTicket.dest?.name}
+                </div>
+                <div className="text-xs text-slate-500 mt-0.5">{zoomTicket.tt?.name}</div>
+              </div>
+
+              {zoomTicket.tk.studentCardImage && (
+                <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-left space-y-2">
+                  <div className="text-[11px] font-bold text-emerald-900 flex items-center justify-between">
+                    <span>Thẻ HSSV đối chiếu tại cổng:</span>
+                    <span className="font-mono">{zoomTicket.tk.studentCode}</span>
+                  </div>
+                  <div className="text-[11px] text-slate-600 truncate">
+                    {zoomTicket.tk.studentSchool}
+                  </div>
+                  <img
+                    src={zoomTicket.tk.studentCardImage}
+                    alt="Thẻ sinh viên đối chiếu"
+                    className="w-full max-h-32 object-contain rounded-lg border border-emerald-200 bg-white"
+                  />
+                </div>
+              )}
+
+              {gateChecked ? (
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center justify-center gap-2">
+                  <CheckCircle2 className="w-5 h-5 text-[#059669]" />
+                  Cổng soát vé đã mở! Mời hành khách qua cổng.
+                </div>
+              ) : (
+                <button
+                  onClick={() => {
+                    setGateChecked(true);
+                    showToast('success', 'Quét mã QR tại cổng soát vé thành công!');
+                  }}
+                  className="w-full py-3 rounded-xl bg-[#059669] hover:bg-emerald-700 text-white font-bold text-xs transition"
+                >
+                  Mô phỏng quét QR qua cổng soát vé
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // --- TRANG 11: LỊCH SỬ GIAO DỊCH ---
+  function HistoryPage() {
+    const [statusFilter, setStatusFilter] = useState('ALL');
+
+    const userOrders = useMemo(() => {
+      return db.orders
+        .filter((o) => o.userId === currentUser?.id)
+        .filter((o) => statusFilter === 'ALL' || o.status === statusFilter);
+    }, [db.orders, currentUser, statusFilter]);
+
+    return (
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
+              Lịch Sử Giao Dịch & Đơn Vé
+            </h1>
+            <p className="text-sm text-slate-600 mt-1">
+              Theo dõi toàn bộ trạng thái đơn đặt vé và giao dịch thanh toán của bạn.
+            </p>
+          </div>
+
+          <div className="flex gap-2 bg-white p-1.5 rounded-xl border border-slate-200">
+            {[
+              { id: 'ALL', label: 'Tất cả' },
+              { id: 'PAID', label: 'Thành công' },
+              { id: 'PENDING', label: 'Chờ thanh toán' },
+              { id: 'CANCELLED', label: 'Đã hủy' }
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => setStatusFilter(tab.id)}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
+                  statusFilter === tab.id
+                    ? 'bg-[#0B4F9F] text-white'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-4">
+          {userOrders.length === 0 ? (
+            <div className="bg-white rounded-2xl p-10 text-center border border-slate-200 text-sm text-slate-500">
+              Không có giao dịch nào phù hợp với bộ lọc hiện tại.
+            </div>
+          ) : (
+            userOrders.map((ord) => {
+              const tt = db.ticket_types.find((x) => x.id === ord.ticketTypeId);
+              const origin = db.stations.find((s) => s.id === ord.originStationId);
+              const dest = db.stations.find((s) => s.id === ord.destinationStationId);
+              const pay = db.payments.find((p) => p.orderId === ord.id && p.status === 'SUCCESS');
+
+              return (
+                <div
+                  key={ord.id}
+                  className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4"
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-sm font-bold text-[#0B4F9F]">
+                        {ord.orderCode}
+                      </span>
+                      <span
+                        className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
+                          ord.status === 'PAID'
+                            ? 'bg-emerald-100 text-[#059669]'
+                            : ord.status === 'CANCELLED'
+                            ? 'bg-rose-100 text-rose-700'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {ord.status === 'PAID'
+                          ? 'Đã thanh toán'
+                          : ord.status === 'CANCELLED'
+                          ? 'Đã hủy'
+                          : 'Chờ thanh toán'}
+                      </span>
+                      <span className="text-xs text-slate-400">{formatDateTime(ord.createdAt)}</span>
+                    </div>
+                    <div className="font-bold text-slate-900">
+                      {tt?.name} (x{ord.quantity}) • {origin?.name} ➔ {dest?.name}
+                    </div>
+                    <div className="text-xs text-slate-500">
+                      {pay
+                        ? `Mã GD: ${pay.transactionCode} • ${pay.providerName}`
+                        : 'Chưa hoàn tất giao dịch thanh toán'}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between md:justify-end gap-4 pt-3 md:pt-0 border-t md:border-none border-slate-100">
+                    <div className="text-right">
+                      <div className="text-xs text-slate-500">Tổng tiền</div>
+                      <div className="text-lg font-extrabold text-slate-900">
+                        {formatCurrency(ord.finalAmount)}
+                      </div>
+                    </div>
+
+                    {ord.status === 'PAID' ? (
+                      <button
+                        onClick={() => navigate('tickets')}
+                        className="px-4 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#059669] font-bold text-xs transition"
+                      >
+                        Xem vé QR
+                      </button>
+                    ) : ord.status === 'PENDING' ? (
+                      <button
+                        onClick={() => navigate('payment', { orderCode: ord.orderCode })}
+                        className="px-4 py-2.5 rounded-xl bg-[#0B4F9F] hover:bg-blue-800 text-white font-bold text-xs transition"
+                      >
+                        Thanh toán ngay
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // --- TRANG 12: THÔNG TIN TÀI KHOẢN ---
+  function ProfilePage() {
+    const [fullName, setFullName] = useState(currentUser?.fullName || '');
+    const [phone, setPhone] = useState(currentUser?.phone || '');
+    const [isStudent, setIsStudent] = useState(Boolean(currentUser?.isStudent || currentUser?.studentCode));
+
+    const initialSchoolIsPreset = HANOI_SCHOOLS.includes(currentUser?.schoolName || '');
+    const [schoolSelect, setSchoolSelect] = useState(
+      currentUser?.schoolName
+        ? initialSchoolIsPreset
+          ? currentUser.schoolName
+          : '__OTHER__'
+        : ''
+    );
+    const [customSchool, setCustomSchool] = useState(
+      currentUser?.schoolName && !initialSchoolIsPreset ? currentUser.schoolName : ''
+    );
+    const [studentCode, setStudentCode] = useState(currentUser?.studentCode || '');
+    const [studentCardImage, setStudentCardImage] = useState(currentUser?.studentCardImage || '');
+
+    const [oldPassword, setOldPassword] = useState('');
+    const [newPassword, setNewPassword] = useState('');
+
+    const handleSaveProfile = (e) => {
+      e.preventDefault();
+      const phoneDup = db.users.some(
+        (u) => u.id !== currentUser.id && u.phone === phone.trim()
+      );
+      if (phoneDup) {
+        showToast('error', 'Số điện thoại này đã thuộc về tài khoản khác.');
+        return;
+      }
+
+      const resolvedSchool =
+        schoolSelect === '__OTHER__' ? customSchool.trim() : schoolSelect.trim();
+
+      if (isStudent) {
+        if (!resolvedSchool) {
+          showToast('error', 'Vui lòng chọn hoặc nhập Tên trường học.');
+          return;
+        }
+        if (!studentCode.trim()) {
+          showToast('error', 'Vui lòng nhập Mã số sinh viên / Mã thẻ học sinh.');
+          return;
+        }
+        if (!studentCardImage) {
+          showToast('error', 'Vui lòng cung cấp ảnh thẻ sinh viên / học sinh.');
+          return;
+        }
+      }
+
+      setDb((prev) => ({
+        ...prev,
+        users: prev.users.map((u) =>
+          u.id === currentUser.id
+            ? {
+                ...u,
+                fullName: fullName.trim(),
+                phone: phone.trim(),
+                isStudent,
+                schoolName: isStudent ? resolvedSchool : '',
+                studentCode: isStudent ? studentCode.trim().toUpperCase() : '',
+                studentCardImage: isStudent ? studentCardImage : ''
+              }
+            : u
+        )
+      }));
+      showToast('success', 'Đã cập nhật thông tin tài khoản & hồ sơ HSSV!');
+    };
+
+    const handleChangePassword = (e) => {
+      e.preventDefault();
+      if (oldPassword !== currentUser.passwordHash) {
+        showToast('error', 'Mật khẩu hiện tại không chính xác.');
+        return;
+      }
+      if (newPassword.length < 6) {
+        showToast('error', 'Mật khẩu mới phải có tối thiểu 6 ký tự.');
+        return;
+      }
+      setDb((prev) => ({
+        ...prev,
+        users: prev.users.map((u) =>
+          u.id === currentUser.id ? { ...u, passwordHash: newPassword } : u
+        )
+      }));
+      setOldPassword('');
+      setNewPassword('');
+      showToast('success', 'Đổi mật khẩu thành công!');
+    };
+
+    return (
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
+            Thông Tin Tài Khoản Hành Khách
+          </h1>
+          {currentUser?.isStudent && currentUser?.studentCode && (
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold bg-emerald-100 text-[#059669] px-3.5 py-1.5 rounded-full">
+              <GraduationCap className="w-4 h-4" />
+              Đã xác thực HSSV • {currentUser.schoolName}
+            </span>
+          )}
+        </div>
+
+        <div className="grid lg:grid-cols-12 gap-6">
+          <form
+            onSubmit={handleSaveProfile}
+            className="lg:col-span-7 bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4"
+          >
+            <h2 className="font-bold text-lg text-slate-900">Hồ sơ cá nhân & Xác thực HSSV</h2>
+            <div>
+              <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                Email đăng nhập
+              </label>
+              <input
+                type="email"
+                disabled
+                value={currentUser?.email || ''}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-100 text-slate-500 text-sm"
+              />
+            </div>
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                  Họ và tên
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium"
+                />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Giá trị</label>
+                <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                  Số điện thoại
+                </label>
                 <input
-                  type="number"
-                  min={1}
+                  type="tel"
                   required
-                  value={editingPromo.value}
-                  onChange={(e) => setEditingPromo((prev) => ({ ...prev, value: e.target.value }))}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-bold"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium"
                 />
               </div>
             </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Mô tả</label>
-              <input
-                type="text"
-                value={editingPromo.description}
-                onChange={(e) => setEditingPromo((prev) => ({ ...prev, description: e.target.value }))}
-                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <button type="button" onClick={() => setEditingPromo(null)} className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">
-                Hủy
-              </button>
-              <button type="submit" className="py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold shadow">
-                Lưu thay đổi
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
 
-      {/* Top Navigation Bar */}
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-40">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-700 to-teal-500 flex items-center justify-center text-white shadow shrink-0">
-              <Train className="w-6 h-6" />
-            </div>
-            <div className="truncate">
-              <div className="flex items-center gap-2">
-                <span className="text-base sm:text-lg font-extrabold tracking-tight text-slate-900 truncate">
-                  Metro <span className="text-teal-600">Quý Công</span>
-                </span>
-                <span className="hidden md:inline-block text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-                  {currentUser.role === 'admin' ? 'Quản trị viên' : 'Khách hàng'}
-                </span>
-              </div>
-              <p className="hidden sm:block text-[11px] text-slate-500 truncate">
-                Hệ thống bán vé tàu điện Metro Quý Công
-              </p>
-            </div>
-          </div>
-
-          {/* User Info + Logout */}
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-
-            <button
-              type="button"
-              onClick={openAccount}
-              title="Tài khoản của tôi: sửa thông tin, đổi mật khẩu"
-              className="flex items-center gap-2 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-xl transition-all"
-            >
-              <User className="w-4 h-4 text-blue-700 shrink-0" />
-              <span className="text-xs font-bold text-slate-700 max-w-[120px] truncate">
-                {currentUser.name}
-              </span>
-              <span className="hidden md:inline text-[11px] font-bold text-blue-700">• Tài khoản</span>
-            </button>
-
-            {portal === 'customer' && (
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setShowNotifications((prev) => !prev)}
-                  className="relative p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-all"
-                  title="Thông báo ưu đãi & Mã giảm giá"
-                >
-                  <Bell className="w-4 h-4" />
-                  {unsavedPromoCount > 0 && (
-                    <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-600 text-white text-[10px] font-extrabold flex items-center justify-center shadow">
-                      {unsavedPromoCount}
-                    </span>
-                  )}
-                </button>
-
-                {showNotifications && (
-                  <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl shadow-2xl border border-slate-200 z-50 overflow-hidden">
-                    <div className="px-4 py-3 bg-slate-900 text-white flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <Bell className="w-4 h-4 text-teal-400" />
-                        <span className="text-xs font-extrabold uppercase tracking-wider">
-                          Ưu đãi Metro Quý Công
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setShowNotifications(false)}
-                        className="text-slate-400 hover:text-white"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-                    <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
-                      {activePromoNotifications.length === 0 ? (
-                        <div className="p-5 text-center text-xs text-slate-500">
-                          Hiện chưa có thông báo ưu đãi mới.
-                        </div>
-                      ) : (
-                        activePromoNotifications.map((promo) => {
-                          const isSaved = savedPromos.includes(promo.code);
-                          const isUsed = usedPromoCodes.has(promo.code);
-                          return (
-                            <div
-                              key={promo.code}
-                              className="p-3.5 flex items-center justify-between gap-3 hover:bg-slate-50"
-                            >
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-1.5">
-                                  <span className="text-xs font-extrabold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md border border-blue-200">
-                                    {promo.code}
-                                  </span>
-                                  <span className={`text-[10px] font-bold ${isUsed ? 'text-slate-400' : 'text-teal-700'}`}>
-                                    {isUsed ? 'Bạn đã dùng mã này' : 'Ưu đãi mới'}
-                                  </span>
-                                </div>
-                                <p className="text-xs text-slate-600 mt-1 truncate">
-                                  {promo.description}
-                                </p>
-                              </div>
-                              <button
-                                type="button"
-                                disabled={isSaved}
-                                onClick={() => handleSavePromo(promo.code)}
-                                className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all ${
-                                  isSaved
-                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 cursor-default'
-                                    : 'bg-slate-900 hover:bg-slate-800 text-white'
-                                }`}
-                              >
-                                {isSaved ? 'Đã lưu' : 'Lưu mã'}
-                              </button>
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
+            <div className="pt-1">
+              <label className="flex items-center gap-3 p-3.5 rounded-2xl border border-slate-200 hover:border-emerald-300 bg-slate-50 cursor-pointer transition">
+                <input
+                  type="checkbox"
+                  checked={isStudent}
+                  onChange={(e) => setIsStudent(e.target.checked)}
+                  className="w-4 h-4 accent-[#059669] rounded"
+                />
+                <div className="flex-1">
+                  <div className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                    <GraduationCap className="w-4 h-4 text-[#059669]" />
+                    Đăng ký / Cập nhật hồ sơ Học sinh – Sinh viên
                   </div>
-                )}
-              </div>
+                  <div className="text-xs text-slate-500">
+                    Cung cấp tên trường, MSSV và ảnh thẻ để hưởng ưu đãi giảm 50% vé tháng
+                  </div>
+                </div>
+              </label>
+            </div>
+
+            {isStudent && (
+              <StudentVerificationFields
+                schoolSelect={schoolSelect}
+                setSchoolSelect={setSchoolSelect}
+                customSchool={customSchool}
+                setCustomSchool={setCustomSchool}
+                studentCode={studentCode}
+                setStudentCode={setStudentCode}
+                cardImage={studentCardImage}
+                setCardImage={setStudentCardImage}
+                onToast={showToast}
+              />
             )}
 
             <button
-              type="button"
-              onClick={handleLogout}
-              className="p-2 sm:px-3 sm:py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold flex items-center gap-1.5 transition-all"
-              title="Đăng xuất"
+              type="submit"
+              className="w-full py-3 rounded-xl bg-[#0B4F9F] hover:bg-blue-800 text-white font-bold text-sm transition"
             >
-              <LogOut className="w-4 h-4" />
-              <span className="hidden sm:inline">Đăng xuất</span>
+              Lưu thay đổi hồ sơ
             </button>
-          </div>
+          </form>
+
+          <form
+            onSubmit={handleChangePassword}
+            className="lg:col-span-5 bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4 h-fit"
+          >
+            <h2 className="font-bold text-lg text-slate-900 flex items-center gap-2">
+              <Lock className="w-5 h-5 text-[#059669]" />
+              Đổi mật khẩu bảo mật
+            </h2>
+            <div>
+              <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                Mật khẩu hiện tại
+              </label>
+              <input
+                type="password"
+                required
+                value={oldPassword}
+                onChange={(e) => setOldPassword(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                Mật khẩu mới (Tối thiểu 6 ký tự)
+              </label>
+              <input
+                type="password"
+                required
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+              />
+            </div>
+            <button
+              type="submit"
+              className="w-full py-3 rounded-xl bg-[#059669] hover:bg-emerald-700 text-white font-bold text-sm transition"
+            >
+              Cập nhật mật khẩu mới
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  // --- TRANG 13: KHUYẾN MÃI ---
+  function PromotionsPage() {
+    const [copiedCode, setCopiedCode] = useState(null);
+
+    const handleCopy = (code) => {
+      navigator.clipboard?.writeText(code);
+      setCopiedCode(code);
+      showToast('success', `Đã sao chép mã khuyến mãi: ${code}`);
+      setTimeout(() => setCopiedCode(null), 2000);
+    };
+
+    return (
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
+            Chương Trình Khuyến Mãi & Mã Ưu Đãi
+          </h1>
+          <p className="text-sm text-slate-600 mt-1">
+            Sao chép mã giảm giá hoặc nhấn "Sử dụng ngay" để tự động áp dụng vào đơn đặt vé của bạn.
+          </p>
         </div>
 
-      </header>
-
-      {/* ====================================================================
-          CUSTOMER PORTAL
-      ==================================================================== */}
-      {portal === 'customer' && (
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
-          {/* Customer Sub-navigation */}
-          <div className="flex flex-wrap gap-2 bg-white p-2 rounded-2xl border border-slate-200 shadow-sm">
-            <button
-              type="button"
-              onClick={() => setCustomerTab('book')}
-              className={`flex-1 sm:flex-none px-4 py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-all ${
-                customerTab === 'book'
-                  ? 'bg-blue-700 text-white shadow'
-                  : 'text-slate-600 hover:bg-slate-100'
-              }`}
+        <div className="grid md:grid-cols-2 gap-6">
+          {db.promotions.map((promo) => (
+            <div
+              key={promo.id}
+              className="bg-white rounded-3xl p-6 border border-slate-200 shadow-sm flex flex-col justify-between gap-4"
             >
-              <Ticket className="w-4 h-4" />
-              Đặt vé & Thanh toán
-            </button>
-            <button
-              type="button"
-              onClick={() => setCustomerTab('tickets')}
-              className={`flex-1 sm:flex-none px-4 py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-all ${
-                customerTab === 'tickets'
-                  ? 'bg-blue-700 text-white shadow'
-                  : 'text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              <QrCode className="w-4 h-4" />
-              Vé của tôi (QR) ({myTickets.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setCustomerTab('routes')}
-              className={`flex-1 sm:flex-none px-4 py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-all ${
-                customerTab === 'routes'
-                  ? 'bg-blue-700 text-white shadow'
-                  : 'text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              <MapPin className="w-4 h-4" />
-              Tra cứu tuyến & Nhà ga
-            </button>
-          </div>
-
-          {/* TAB 1: BOOK TICKET */}
-          {customerTab === 'book' && (
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              <form
-                onSubmit={handleBookTicket}
-                className="lg:col-span-2 bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8 space-y-6"
-              >
-                <div>
-                  <h2 className="text-xl font-extrabold text-slate-900">
-                    Đặt vé & Thanh toán Metro Quý Công
-                  </h2>
-                  <p className="text-xs text-slate-500 mt-1">
-                    Hệ thống bán vé tàu điện Metro Quý Công • Giá cơ bản {baseFarePerStation.toLocaleString('vi-VN')}đ/chặng
-                  </p>
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <span className="font-mono text-sm font-extrabold bg-emerald-100 text-[#059669] px-3.5 py-1 rounded-xl">
+                    {promo.code}
+                  </span>
+                  <span className="text-xs text-slate-500">HSD: {promo.validTo}</span>
                 </div>
-
-                {/* Stations Selection */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-600 uppercase mb-1.5">
-                      Ga đi
-                    </label>
-                    <select
-                      value={fromStation}
-                      onChange={(e) => setFromStation(e.target.value)}
-                      className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-600"
-                    >
-                      {stations.map((s) => (
-                        <option key={s.id} value={s.name} disabled={s.status !== 'Hoạt động'}>
-                          {s.name} ({s.status})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-600 uppercase mb-1.5">
-                      Ga đến
-                    </label>
-                    <select
-                      value={toStation}
-                      onChange={(e) => setToStation(e.target.value)}
-                      className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-600"
-                    >
-                      {stations.map((s) => (
-                        <option key={s.id} value={s.name} disabled={s.status !== 'Hoạt động'}>
-                          {s.name} ({s.status})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                <h3 className="text-xl font-bold text-slate-900">{promo.title}</h3>
+                <p className="text-sm text-slate-600 mt-2 leading-relaxed">{promo.description}</p>
+                <div className="mt-3 text-xs text-slate-500">
+                  Đơn tối thiểu: <strong>{formatCurrency(promo.minOrderAmount)}</strong> • Giảm tối đa:{' '}
+                  <strong>{formatCurrency(promo.maxDiscountAmount)}</strong>
                 </div>
+              </div>
 
-                {/* Ticket Type & Quantity */}
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 items-end">
-                  <div className="sm:col-span-3">
-                    <label className="block text-xs font-bold text-slate-600 uppercase mb-1.5">
-                      Loại vé
-                    </label>
-                    <div className="grid grid-cols-3 gap-2">
-                      {TICKET_TYPES.map((t) => (
-                        <button
-                          key={t.label}
-                          type="button"
-                          onClick={() => {
-                            setTicketType(t.label);
-                            if (t.label !== 'Vé tháng') {
-                              setIsStudentDiscount(false);
-                            }
-                          }}
-                          className={`p-2.5 rounded-xl border text-center transition-all ${
-                            ticketType === t.label
-                              ? 'border-blue-600 bg-blue-50 text-blue-800 shadow-xs'
-                              : 'border-slate-200 hover:bg-slate-50 text-slate-700'
-                          }`}
-                        >
-                          <p className="text-xs font-extrabold">{t.label}</p>
-                          <p className="text-[10px] text-slate-500 mt-0.5">{t.sub}</p>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-600 uppercase mb-1.5">
-                      Số chuyến
-                    </label>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                        className="w-8 h-11 rounded-xl border border-slate-200 bg-slate-100 hover:bg-slate-200 font-extrabold text-slate-700 shrink-0"
-                      >
-                        -
-                      </button>
-                      <input
-                        type="number"
-                        min={1}
-                        max={20}
-                        value={quantity}
-                        onChange={(e) => setQuantity(Math.min(20, Math.max(1, parseInt(e.target.value, 10) || 1)))}
-                        className="w-full min-w-0 py-3 rounded-xl border border-slate-200 bg-slate-50 text-sm font-bold text-center focus:outline-none focus:ring-2 focus:ring-blue-600"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setQuantity((q) => Math.min(20, q + 1))}
-                        title="Thêm chuyến (+ tiền)"
-                        className="w-8 h-11 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-extrabold shrink-0"
-                      >
-                        +
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Student Discount Option (Only for Vé tháng) */}
-                {ticketType === 'Vé tháng' && (
-                  <div className="bg-indigo-50/80 border border-indigo-200 rounded-2xl p-4 space-y-3">
-                    <label className="flex items-center justify-between cursor-pointer select-none">
-                      <div className="flex items-center gap-2.5">
-                        <GraduationCap className="w-5 h-5 text-indigo-700" />
-                        <div>
-                          <span className="text-sm font-extrabold text-indigo-950 block">
-                            Ưu đãi Sinh viên (Giảm 50% Vé tháng)
-                          </span>
-                          <span className="text-[11px] text-indigo-700">
-                            Chỉ còn 100.000đ/tháng • Yêu cầu xác minh thông tin sinh viên
-                          </span>
-                        </div>
-                      </div>
-                      <input
-                        type="checkbox"
-                        checked={isStudentDiscount}
-                        onChange={(e) => setIsStudentDiscount(e.target.checked)}
-                        className="w-5 h-5 rounded text-indigo-700 focus:ring-indigo-600 border-indigo-300"
-                      />
-                    </label>
-
-                    {isStudentDiscount && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-indigo-200/70">
-                        <div>
-                          <label className="block text-[11px] font-bold text-indigo-900 uppercase mb-1">
-                            Tên trường Đại học *
-                          </label>
-                          <select
-                            required
-                            value={studentUniversity}
-                            onChange={(e) => setStudentUniversity(e.target.value)}
-                            className="w-full px-3.5 py-2.5 rounded-xl border border-indigo-200 bg-white text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-600"
-                          >
-                            <option value="">-- Chọn trường Đại học --</option>
-                            {UNIVERSITIES.map((uni) => (
-                              <option key={uni} value={uni}>
-                                {uni}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-bold text-indigo-900 uppercase mb-1">
-                            Mã số sinh viên (MSSV) *
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            value={studentIdCode}
-                            onChange={(e) => setStudentIdCode(e.target.value)}
-                            placeholder="VD: A41234"
-                            className="w-full px-3.5 py-2.5 rounded-xl border border-indigo-200 bg-white text-xs font-semibold uppercase focus:outline-none focus:ring-2 focus:ring-indigo-600"
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Promo Code Input (Applies to ALL ticket types) */}
-                <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2.5">
-                  <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 uppercase">
-                    <Tag className="w-3.5 h-3.5 text-teal-600" />
-                    Mã giảm giá (Áp dụng cho tất cả loại vé)
-                  </label>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={promoInput}
-                      onChange={(e) => setPromoInput(e.target.value)}
-                      placeholder="Nhập mã: METRO10, QUYCONG20, FREE5K..."
-                      className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-bold uppercase focus:outline-none focus:ring-2 focus:ring-teal-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleApplyPromo}
-                      className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-all shrink-0"
-                    >
-                      Áp dụng
-                    </button>
-                  </div>
-                  {appliedPromo && (
-                    <div className="flex items-center justify-between text-xs bg-emerald-50 text-emerald-800 px-3 py-2 rounded-xl border border-emerald-200">
-                      <span className="font-bold">
-                        ✓ Đã áp dụng {appliedPromo.code}: -{calculatedFare.promoDiscount.toLocaleString('vi-VN')}đ
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAppliedPromo(null);
-                          setPromoInput('');
-                        }}
-                        className="text-rose-600 font-bold hover:underline"
-                      >
-                        Bỏ chọn
-                      </button>
-                    </div>
+              <div className="flex gap-3 pt-2">
+                <button
+                  onClick={() => handleCopy(promo.code)}
+                  className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs flex items-center gap-1.5 transition"
+                >
+                  {copiedCode === promo.code ? (
+                    <>
+                      <Check className="w-4 h-4 text-[#059669]" /> Đã chép
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-4 h-4" /> Sao chép mã
+                    </>
                   )}
-
-                  {/* Saved Promo Codes Quick-Apply */}
-                  {savedPromoObjects.length > 0 && (
-                    <div className="pt-2 border-t border-slate-200/80 space-y-2">
-                      <p className="text-[11px] font-bold text-slate-500 uppercase">
-                        Mã giảm giá đã lưu ({savedPromoObjects.length})
-                      </p>
-                      <div className="flex flex-wrap gap-2">
-                        {savedPromoObjects.map((promo) => {
-                          const isUsing = appliedPromo?.code === promo.code;
-                          const isUsed = usedPromoCodes.has(promo.code);
-                          return (
-                            <div
-                              key={promo.code}
-                              className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs ${
-                                isUsing
-                                  ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
-                                  : 'bg-white border-slate-200 text-slate-700'
-                              }`}
-                            >
-                              <div>
-                                <span className="font-extrabold text-blue-700">{promo.code}</span>
-                                <span className="text-[11px] text-slate-500 ml-1.5">
-                                  ({promo.description})
-                                </span>
-                              </div>
-                              <button
-                                type="button"
-                                disabled={isUsed}
-                                onClick={() =>
-                                  isUsing
-                                    ? (setAppliedPromo(null), setPromoInput(''))
-                                    : handleUseSavedPromo(promo)
-                                }
-                                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
-                                  isUsed
-                                    ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                                    : isUsing
-                                    ? 'bg-rose-100 text-rose-700 hover:bg-rose-200'
-                                    : 'bg-blue-600 text-white hover:bg-blue-700'
-                                }`}
-                              >
-                                {isUsed ? 'Đã dùng' : isUsing ? 'Bỏ chọn' : 'Sử dụng'}
-                              </button>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Payment Method */}
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 uppercase mb-2">
-                    Phương thức thanh toán
-                  </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    {PAYMENT_METHODS.map((method) => (
-                      <button
-                        key={method}
-                        type="button"
-                        onClick={() => setPaymentMethod(method)}
-                        className={`py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
-                          paymentMethod === method
-                            ? 'border-blue-700 bg-blue-50 text-blue-800'
-                            : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                        }`}
-                      >
-                        <CreditCard className="w-3.5 h-3.5" />
-                        {method}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Mandatory Limited-Time Refund Warning Banner */}
-                <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 space-y-3">
-                  <div className="flex items-start gap-2.5">
-                    <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
-                    <p className="text-xs sm:text-sm font-bold text-amber-950 leading-relaxed">
-                      Chính sách vé Metro Quý Công: {ticketType} chỉ được hoàn tiền trong vòng {getRefundWindowLabel(ticketType)} kể từ lúc mua nếu chưa quét qua cổng.
-                    </p>
-                  </div>
-                  <label className="flex items-start gap-2.5 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={agreeNoRefund}
-                      onChange={(e) => setAgreeNoRefund(e.target.checked)}
-                      className="mt-0.5 w-4 h-4 rounded text-blue-700 focus:ring-blue-600 border-amber-400"
-                    />
-                    <span className="text-xs font-bold text-slate-800">
-                      Tôi đồng ý với chính sách: {ticketType} chỉ được hoàn tiền trong vòng {getRefundWindowLabel(ticketType)} kể từ lúc mua nếu chưa quét qua cổng.
-                    </span>
-                  </label>
-                </div>
-
-                {/* Price & Submit */}
-                <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div>
-                    <p className="text-xs text-slate-500 font-semibold">
-                      Khoảng cách: {calculatedFare.distance} ga • Tạm tính:{' '}
-                      {calculatedFare.subtotal.toLocaleString('vi-VN')}đ
-                      {calculatedFare.promoDiscount > 0 && (
-                        <span className="text-emerald-600 font-bold">
-                          {' '}
-                          • Giảm: -{calculatedFare.promoDiscount.toLocaleString('vi-VN')}đ
-                        </span>
-                      )}
-                    </p>
-                    <p className="text-2xl font-extrabold text-blue-700">
-                      {calculatedFare.total.toLocaleString('vi-VN')}đ
-                    </p>
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={!agreeNoRefund}
-                    className={`px-8 py-3.5 rounded-xl font-bold text-sm shadow-lg transition-all flex items-center justify-center gap-2 ${
-                      agreeNoRefund
-                        ? 'bg-gradient-to-r from-blue-700 to-teal-600 text-white hover:opacity-95 cursor-pointer'
-                        : 'bg-slate-200 text-slate-400 cursor-not-allowed shadow-none'
-                    }`}
-                  >
-                    <Sparkles className="w-4 h-4" />
-                    Thanh toán ngay
-                  </button>
-                </div>
-              </form>
-
-              {/* Right Column: Generated QR Ticket Preview */}
-              <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 flex flex-col items-center justify-center text-center">
-                {generatedTicket ? (
-                  <div className="w-full space-y-4">
-                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-200">
-                      <CheckCircle2 className="w-4 h-4" />
-                      Đã xuất vé Metro Quý Công
-                    </div>
-                    <h3 className="text-lg font-extrabold text-slate-900">
-                      Vé điện tử QR
-                    </h3>
-                    <div className="flex justify-center">
-                      <TicketQRCode code={generatedTicket.id} size={160} />
-                    </div>
-                    <div className="bg-slate-50 rounded-2xl p-4 text-left space-y-2 text-xs border border-slate-100">
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Mã vé:</span>
-                        <span className="font-bold text-slate-900">{generatedTicket.id}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Hành trình:</span>
-                        <span className="font-bold text-slate-900 text-right">
-                          {generatedTicket.fromStation} → {generatedTicket.toStation}
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Loại vé:</span>
-                        <span className="font-bold text-blue-700">
-                          {generatedTicket.ticketType} (x{generatedTicket.quantity})
-                          {generatedTicket.isStudent ? ' • Sinh viên' : ''}
-                        </span>
-                      </div>
-                      {generatedTicket.isStudent && (
-                        <div className="flex justify-between gap-2">
-                          <span className="text-slate-500">Trường / MSSV:</span>
-                          <span className="font-bold text-indigo-700 text-right">
-                            {generatedTicket.studentUniversity} ({generatedTicket.studentIdCode})
-                          </span>
-                        </div>
-                      )}
-                      {generatedTicket.promoCode && (
-                        <div className="flex justify-between">
-                          <span className="text-slate-500">Mã giảm giá:</span>
-                          <span className="font-bold text-emerald-700">
-                            {generatedTicket.promoCode} (-{generatedTicket.promoDiscount?.toLocaleString('vi-VN')}đ)
-                          </span>
-                        </div>
-                      )}
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Tổng tiền:</span>
-                        <span className="font-bold text-slate-900">
-                          {generatedTicket.totalPrice.toLocaleString('vi-VN')}đ
-                        </span>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleToggleGateScan(generatedTicket.id)}
-                      className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-2 transition-all"
-                    >
-                      <ScanLine className="w-4 h-4 text-teal-400" />
-                      Mô phỏng quét QR qua cổng ga
-                    </button>
-                    <span className="inline-block px-3 py-1 rounded-full bg-amber-50 text-amber-700 text-[11px] font-bold border border-amber-200">
-                      Hoàn tiền trong {getRefundWindowLabel(generatedTicket.ticketType)}
-                    </span>
-                  </div>
-                ) : (
-                  <div className="space-y-3 py-10">
-                    <div className="w-16 h-16 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
-                      <QrCode className="w-8 h-8" />
-                    </div>
-                    <h3 className="text-base font-bold text-slate-700">
-                      Chưa có vé vừa tạo
-                    </h3>
-                    <p className="text-xs text-slate-500 max-w-xs mx-auto">
-                      Chọn ga đi, ga đến, đồng ý chính sách hoàn tiền và thanh toán để nhận mã vé QR Metro Quý Công.
-                    </p>
-                  </div>
-                )}
+                </button>
+                <button
+                  onClick={() => navigate('booking', { promoCode: promo.code })}
+                  className="flex-1 py-2.5 rounded-xl bg-[#0B4F9F] hover:bg-blue-800 text-white font-bold text-xs transition"
+                >
+                  Sử dụng mã đặt vé ngay
+                </button>
               </div>
             </div>
-          )}
+          ))}
+        </div>
+      </div>
+    );
+  }
 
-          {/* TAB 2: MY TICKETS */}
-          {customerTab === 'tickets' && (
-            <div className="space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <h2 className="text-xl font-extrabold text-slate-900">
-                  Vé của tôi (QR) ({myTickets.length})
-                </h2>
-                <span className="text-xs font-bold text-amber-800 bg-amber-50 px-3 py-1.5 rounded-xl border border-amber-200">
-                  Chính sách hoàn tiền (nếu chưa quét qua cổng): vé lượt 15 phút, vé ngày 1 ngày, vé tháng 3 ngày
-                </span>
+  // --- TRANG 14: HỖ TRỢ KHÁCH HÀNG ---
+  function SupportPage() {
+    const [openFaq, setOpenFaq] = useState(0);
+    const [ticketForm, setTicketForm] = useState({
+      fullName: currentUser?.fullName || '',
+      contact: currentUser?.email || '',
+      topic: 'Hỗ trợ vé điện tử QR',
+      message: ''
+    });
+
+    const faqs = [
+      {
+        q: 'Làm thế nào để sử dụng vé điện tử QR khi qua cổng soát vé?',
+        a: 'Sau khi thanh toán thành công, bạn mở mục "Vé điện tử", chọn vé đang hoạt động và đưa mã QR vào đầu đọc quang học tại cổng vào/ra của nhà ga.'
+      },
+      {
+        q: 'Tôi có cần mua 2 vé khi chuyển tuyến từ Tuyến 3 sang Tuyến 2A tại Ga Cát Linh không?',
+        a: 'Không cần. Với vé ngày, vé tháng hoặc vé lượt đã tính lộ trình liên tuyến tại hệ thống Metro Quý Công, bạn chỉ cần dùng 01 mã vé duy nhất cho toàn bộ hành trình.'
+      },
+      {
+        q: 'Điều kiện để được mua Vé Tháng Ưu Tiên HSSV giảm 50% là gì?',
+        a: 'Hành khách là học sinh, sinh viên đang theo học tại các trường trên địa bàn Hà Nội, cập nhật Mã thẻ HSSV hợp lệ trong hồ sơ hoặc khi đặt vé.'
+      },
+      {
+        q: 'Tôi để quên hành lý trên tàu hoặc tại nhà ga thì liên hệ ở đâu?',
+        a: 'Bạn có thể báo ngay cho nhân viên trực tại phòng điều hành nhà ga gần nhất, gọi tổng đài 1900 6886 hoặc gửi biểu mẫu hỗ trợ bên cạnh.'
+      }
+    ];
+
+    const handleSendSupport = (e) => {
+      e.preventDefault();
+      setConfirmModal({
+        title: 'Gửi yêu cầu hỗ trợ khách hàng',
+        message: 'Xác nhận gửi thông tin phản ánh/hỗ trợ tới Trung tâm Chăm sóc Hành khách Metro Quý Công?',
+        confirmText: 'Gửi yêu cầu',
+        onConfirm: () => {
+          setDb((prev) => ({
+            ...prev,
+            support_requests: [
+              { id: Date.now(), ...ticketForm, createdAt: new Date().toISOString() },
+              ...prev.support_requests
+            ]
+          }));
+          setTicketForm({ ...ticketForm, message: '' });
+          showToast('success', 'Đã tiếp nhận yêu cầu hỗ trợ! Tổng đài viên sẽ phản hồi trong 15 phút.');
+        }
+      });
+    };
+
+    return (
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
+            Trung Tâm Hỗ Trợ Hành Khách
+          </h1>
+          <p className="text-sm text-slate-600 mt-1">
+            Tổng đài trực tuyến 24/7: <strong className="text-[#0B4F9F]">1900 6886</strong> • Email:{' '}
+            <strong>hotro@metroquycong.vn</strong>
+          </p>
+        </div>
+
+        <div className="grid lg:grid-cols-12 gap-8">
+          <div className="lg:col-span-7 space-y-3">
+            <h2 className="font-bold text-lg text-slate-900 mb-3">Câu hỏi thường gặp (FAQ)</h2>
+            {faqs.map((item, idx) => (
+              <div
+                key={idx}
+                className="bg-white rounded-2xl border border-slate-200 overflow-hidden"
+              >
+                <button
+                  onClick={() => setOpenFaq(openFaq === idx ? -1 : idx)}
+                  className="w-full p-4 text-left font-bold text-sm text-slate-900 flex items-center justify-between gap-3"
+                >
+                  <span>{item.q}</span>
+                  {openFaq === idx ? (
+                    <ChevronUp className="w-4 h-4 text-[#0B4F9F] shrink-0" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                  )}
+                </button>
+                {openFaq === idx && (
+                  <div className="px-4 pb-4 text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
+                    {item.a}
+                  </div>
+                )}
               </div>
+            ))}
+          </div>
 
-              {myTickets.length === 0 ? (
-                <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center">
-                  <Ticket className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-                  <p className="text-sm font-bold text-slate-600">
-                    Bạn chưa có vé Metro Quý Công nào. Hãy đặt vé ngay!
-                  </p>
+          <div className="lg:col-span-5">
+            <form
+              onSubmit={handleSendSupport}
+              className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4"
+            >
+              <h2 className="font-bold text-lg text-slate-900">Gửi yêu cầu hỗ trợ / Tìm đồ thất lạc</h2>
+              <div>
+                <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                  Họ và tên *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={ticketForm.fullName}
+                  onChange={(e) => setTicketForm({ ...ticketForm, fullName: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                  Email hoặc SĐT liên hệ *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={ticketForm.contact}
+                  onChange={(e) => setTicketForm({ ...ticketForm, contact: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                  Chủ đề hỗ trợ
+                </label>
+                <select
+                  value={ticketForm.topic}
+                  onChange={(e) => setTicketForm({ ...ticketForm, topic: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium"
+                >
+                  <option>Hỗ trợ vé điện tử QR</option>
+                  <option>Sự cố thanh toán trực tuyến</option>
+                  <option>Tìm hành lý thất lạc tại nhà ga</option>
+                  <option>Góp ý chất lượng dịch vụ</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                  Nội dung chi tiết *
+                </label>
+                <textarea
+                  rows={4}
+                  required
+                  value={ticketForm.message}
+                  onChange={(e) => setTicketForm({ ...ticketForm, message: e.target.value })}
+                  placeholder="Mô tả chi tiết vấn đề hoặc mã đơn hàng của bạn..."
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+                />
+              </div>
+              <button
+                type="submit"
+                className="w-full py-3 rounded-xl bg-[#0B4F9F] hover:bg-blue-800 text-white font-bold text-sm transition"
+              >
+                Gửi yêu cầu hỗ trợ
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // --- TRANG 404 NOT FOUND ---
+  function NotFoundPage() {
+    return (
+      <div className="max-w-xl mx-auto px-4 py-20 text-center space-y-5">
+        <div className="text-7xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-[#0B4F9F] to-[#059669]">
+          404
+        </div>
+        <h1 className="text-2xl font-extrabold text-slate-900">
+          Chuyến Tàu Không Tìm Thấy Đường Dẫn Này
+        </h1>
+        <p className="text-sm text-slate-600">
+          Trang bạn đang truy cập không tồn tại hoặc đã được chuyển sang nhà ga khác trên hệ thống METRO QUÝ CÔNG.
+        </p>
+        <div className="flex justify-center gap-3 pt-2">
+          <button
+            onClick={() => navigate('home')}
+            className="px-6 py-3 rounded-xl bg-[#0B4F9F] text-white font-bold text-sm"
+          >
+            Về Trang chủ
+          </button>
+          <button
+            onClick={() => navigate('routes')}
+            className="px-6 py-3 rounded-xl bg-emerald-50 text-[#059669] font-bold text-sm"
+          >
+            Tra cứu tuyến đường
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Render trang hiện tại
+  const renderCurrentPage = () => {
+    switch (routeState.page) {
+      case 'home':
+        return <HomePage />;
+      case 'about':
+        return <AboutPage />;
+      case 'routes':
+        return <RouteSearchPage />;
+      case 'stations':
+        return <StationsPage />;
+      case 'fares':
+        return <FaresPage />;
+      case 'register':
+        return <RegisterPage />;
+      case 'login':
+        return <LoginPage />;
+      case 'booking':
+        return <BookingPage />;
+      case 'payment':
+        return <PaymentPage />;
+      case 'tickets':
+        return <TicketsPage />;
+      case 'history':
+        return <HistoryPage />;
+      case 'profile':
+        return <ProfilePage />;
+      case 'promotions':
+        return <PromotionsPage />;
+      case 'support':
+        return <SupportPage />;
+      default:
+        return <NotFoundPage />;
+    }
+  };
+
+  if (isAdminSite) return <AdminPortal db={db} setDb={setDb} />;
+
+  const navLinks = [
+    { id: 'home', label: 'Trang chủ' },
+    { id: 'routes', label: 'Tra cứu tuyến' },
+    { id: 'stations', label: 'Nhà ga' },
+    { id: 'fares', label: 'Bảng giá vé' },
+    { id: 'booking', label: 'Mua vé' },
+    { id: 'promotions', label: 'Khuyến mãi' },
+    { id: 'about', label: 'Giới thiệu' },
+    { id: 'support', label: 'Hỗ trợ' }
+  ];
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col font-sans">
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 shadow-sm">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+          <button
+            onClick={() => navigate('home')}
+            className="flex items-center gap-2.5 text-left shrink-0"
+          >
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#0B4F9F] to-[#059669] text-white flex items-center justify-center shadow-sm">
+              <Train className="w-6 h-6" />
+            </div>
+            <div>
+              <div className="font-extrabold text-base tracking-tight text-[#0B4F9F] leading-none">
+                METRO QUÝ CÔNG
+              </div>
+              <div className="text-[10px] font-bold text-[#059669] tracking-widest mt-0.5">
+                HANOI URBAN RAILWAY
+              </div>
+            </div>
+          </button>
+
+          <nav className="hidden lg:flex items-center gap-1">
+            {navLinks.map((item) => (
+              <button
+                key={item.id}
+                onClick={() => navigate(item.id)}
+                className={`px-3 py-2 rounded-xl text-sm font-semibold transition ${
+                  routeState.page === item.id
+                    ? 'bg-blue-50 text-[#0B4F9F]'
+                    : 'text-slate-600 hover:text-[#0B4F9F] hover:bg-slate-50'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
+
+          <div className="hidden md:flex items-center gap-2.5">
+            {currentUser ? (
+              <div className="relative">
+                <button
+                  onClick={() => setUserDropdownOpen(!userDropdownOpen)}
+                  className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-[#0B4F9F] font-bold text-xs transition"
+                >
+                  <User className="w-4 h-4" />
+                  <span className="max-w-[130px] truncate">{currentUser.fullName}</span>
+                  <ChevronDown className="w-3.5 h-3.5" />
+                </button>
+
+                {userDropdownOpen && (
+                  <div className="absolute right-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-slate-200 py-2 z-50">
+                    <button
+                      onClick={() => navigate('tickets')}
+                      className="w-full px-4 py-2.5 text-left text-sm font-medium text-slate-700 hover:bg-blue-50 hover:text-[#0B4F9F] flex items-center gap-2.5"
+                    >
+                      <QrCode className="w-4 h-4 text-[#059669]" />
+                      Vé điện tử QR
+                    </button>
+                    <button
+                      onClick={() => navigate('history')}
+                      className="w-full px-4 py-2.5 text-left text-sm font-medium text-slate-700 hover:bg-blue-50 hover:text-[#0B4F9F] flex items-center gap-2.5"
+                    >
+                      <History className="w-4 h-4 text-[#0B4F9F]" />
+                      Lịch sử giao dịch
+                    </button>
+                    <button
+                      onClick={() => navigate('profile')}
+                      className="w-full px-4 py-2.5 text-left text-sm font-medium text-slate-700 hover:bg-blue-50 hover:text-[#0B4F9F] flex items-center gap-2.5"
+                    >
+                      <User className="w-4 h-4 text-slate-500" />
+                      Thông tin tài khoản
+                    </button>
+                    <div className="my-1 border-t border-slate-100" />
+                    <button
+                      onClick={handleLogout}
+                      className="w-full px-4 py-2.5 text-left text-sm font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2.5"
+                    >
+                      <LogOut className="w-4 h-4" />
+                      Đăng xuất
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
+                <button
+                  onClick={() => navigate('login')}
+                  className="px-4 py-2 rounded-xl text-sm font-bold text-[#0B4F9F] hover:bg-blue-50 transition"
+                >
+                  Đăng nhập
+                </button>
+                <button
+                  onClick={() => navigate('register')}
+                  className="px-4 py-2 rounded-xl text-sm font-bold bg-[#059669] hover:bg-emerald-700 text-white shadow-sm transition"
+                >
+                  Đăng ký
+                </button>
+              </>
+            )}
+          </div>
+
+          <button
+            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+            className="lg:hidden p-2 rounded-xl bg-slate-100 text-slate-700"
+          >
+            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+        </div>
+
+        {mobileMenuOpen && (
+          <div className="lg:hidden bg-white border-t border-slate-200 px-4 py-4 space-y-2">
+            <div className="grid grid-cols-2 gap-1.5">
+              {navLinks.map((item) => (
+                <button
+                  key={item.id}
+                  onClick={() => navigate(item.id)}
+                  className={`px-3 py-2.5 rounded-xl text-left text-sm font-semibold ${
+                    routeState.page === item.id
+                      ? 'bg-blue-50 text-[#0B4F9F]'
+                      : 'text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="pt-3 border-t border-slate-100">
+              {currentUser ? (
+                <div className="space-y-1.5">
+                  <button
+                    onClick={() => navigate('tickets')}
+                    className="w-full px-3 py-2.5 rounded-xl bg-emerald-50 text-[#059669] font-bold text-sm text-left"
+                  >
+                    Vé điện tử QR ({currentUser.fullName})
+                  </button>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      onClick={() => navigate('history')}
+                      className="py-2 rounded-xl bg-slate-100 text-xs font-bold"
+                    >
+                      Lịch sử
+                    </button>
+                    <button
+                      onClick={() => navigate('profile')}
+                      className="py-2 rounded-xl bg-slate-100 text-xs font-bold"
+                    >
+                      Tài khoản
+                    </button>
+                    <button
+                      onClick={handleLogout}
+                      className="py-2 rounded-xl bg-rose-50 text-rose-600 text-xs font-bold"
+                    >
+                      Đăng xuất
+                    </button>
+                  </div>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {myTickets.map((ticket) => {
-                    const currentUsage = ticket.usageStatus || 'Còn hiệu lực';
-                    const isRefunded = currentUsage === 'Đã hoàn tiền';
-                    const isScanned = currentUsage === 'Đã qua cổng' || currentUsage === 'Đã sử dụng';
-                    const tripsLeft = ticket.remainingTrips ?? ticket.quantity ?? 1;
-                    const extraPrice = getExtraTripPrice(ticket);
-                    const refundMs = getRefundRemainingMs(ticket);
-                    const canRefund = !isRefunded && !isScanned && refundMs > 0;
-                    const expired = isTicketExpired(ticket, nowTick);
-
-                    return (
-                      <div
-                        key={ticket.id}
-                        className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 flex flex-col justify-between gap-4"
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div>
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-[11px] font-bold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg">
-                                {ticket.ticketType} • {isUnlimitedTicket(ticket) ? 'Không giới hạn lượt' : `Còn ${tripsLeft} chuyến`}
-                              </span>
-                              <span
-                                className={`text-[11px] font-bold px-2.5 py-1 rounded-lg ${
-                                  ticket.isRefunded
-                                    ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                                    : currentUsage === 'Còn hiệu lực' && !expired
-                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                    : 'bg-slate-100 text-slate-600 border border-slate-200'
-                                }`}
-                              >
-                                {expired && currentUsage === 'Còn hiệu lực' ? 'Đã hết hạn' : currentUsage}
-                              </span>
-                            </div>
-                            <h3 className="text-sm font-extrabold text-slate-900 mt-2.5 flex items-center gap-1.5 flex-wrap">
-                              <span>{ticket.fromStation}</span>
-                              <ArrowRight className="w-3.5 h-3.5 text-teal-600" />
-                              <span>{ticket.toStation}</span>
-                            </h3>
-                            <p className="text-xs text-slate-500 mt-1">
-                              Mã vé: <span className="font-bold text-slate-700">{ticket.id}</span>
-                            </p>
-                            {isUnlimitedTicket(ticket) && (
-                              <p className="text-xs text-slate-500 mt-0.5">
-                                {expired ? 'Hết hạn lúc ' : 'Có hiệu lực đến '}
-                                <span className="font-bold text-slate-700">{formatExpiry(getTicketExpiryTs(ticket))}</span>
-                              </p>
-                            )}
-                            {ticket.isStudent && (
-                              <p className="text-[11px] font-bold text-indigo-700 mt-1">
-                                🎓 {ticket.studentUniversity} • {ticket.studentIdCode}
-                              </p>
-                            )}
-                            {ticket.promoCode && (
-                              <p className="text-[11px] font-bold text-emerald-700 mt-0.5">
-                                🏷️ Mã {ticket.promoCode} (-{ticket.promoDiscount?.toLocaleString('vi-VN')}đ)
-                              </p>
-                            )}
-                            <p className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-1">
-                              <Clock className="w-3 h-3" />
-                              {ticket.createdAt}
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setInspectedTicket(ticket)}
-                            title="Xem chi tiết QR"
-                            className="shrink-0 hover:scale-105 transition-transform"
-                          >
-                            <TicketQRCode code={ticket.id} size={84} />
-                          </button>
-                        </div>
-
-                        <div className="pt-3 border-t border-slate-100 space-y-2.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm font-extrabold text-slate-900">
-                              {ticket.totalPrice.toLocaleString('vi-VN')}đ
-                            </span>
-                            {ticket.isRefunded ? (
-                              <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 text-[11px] font-bold border border-rose-200">
-                                Đã hoàn tiền
-                              </span>
-                            ) : canRefund ? (
-                              <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 text-[11px] font-bold border border-amber-200">
-                                Còn {formatCountdown(refundMs)} để hoàn tiền
-                              </span>
-                            ) : (
-                              <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-500 text-[11px] font-bold border border-slate-200">
-                                {isScanned || (ticket.scanCount || 0) > 0 ? 'Không thể hoàn tiền' : 'Hết hạn hoàn tiền'}
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="grid grid-cols-2 gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setInspectedTicket(ticket)}
-                              className="py-2 px-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold flex items-center justify-center gap-1.5 transition-all"
-                            >
-                              <QrCode className="w-3.5 h-3.5" />
-                              Xem vé QR
-                            </button>
-                            <button
-                              type="button"
-                              disabled={ticket.isRefunded}
-                              onClick={() => handleToggleGateScan(ticket.id)}
-                              className={`py-2 px-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
-                                ticket.isRefunded
-                                  ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                                  : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
-                              }`}
-                            >
-                              <ScanLine className="w-3.5 h-3.5 text-teal-600" />
-                              Quét QR qua cổng
-                            </button>
-                          </div>
-
-                          {!ticket.isRefunded && (
-                            <div className="flex gap-2">
-                              {!isUnlimitedTicket(ticket) && (
-                                <button
-                                  type="button"
-                                  onClick={() => setAddTripTicket(ticket)}
-                                  className="flex-1 py-2 px-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold transition-all"
-                                >
-                                  + Thêm chuyến (+{extraPrice.toLocaleString('vi-VN')}đ)
-                                </button>
-                              )}
-                              {canRefund && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleRefundTicket(ticket.id)}
-                                  className="py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-all shrink-0"
-                                >
-                                  Hoàn tiền
-                                </button>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    onClick={() => navigate('login')}
+                    className="py-2.5 rounded-xl border border-[#0B4F9F] text-[#0B4F9F] font-bold text-sm"
+                  >
+                    Đăng nhập
+                  </button>
+                  <button
+                    onClick={() => navigate('register')}
+                    className="py-2.5 rounded-xl bg-[#059669] text-white font-bold text-sm"
+                  >
+                    Đăng ký
+                  </button>
                 </div>
               )}
             </div>
-          )}
+          </div>
+        )}
+      </header>
 
-          {/* TAB 3: ROUTE & STATIONS */}
-          {customerTab === 'routes' && (
-            <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 space-y-6">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 pb-5">
-                <div>
-                  <h2 className="text-xl font-extrabold text-slate-900">
-                    Tra cứu tuyến & Nhà ga Metro Quý Công
-                  </h2>
-                  <p className="text-xs text-slate-500 mt-1">
-                    Tuyến Metro Quý Công 01: Ga Quý Công Trung Tâm ↔ Ga Bến Xe Suối Tiên • Tần suất: 5 - 10 phút/chuyến • Giờ chạy: 05:00 - 23:30
-                  </p>
-                </div>
-                <div className="relative w-full lg:w-72">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-2.5" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Tìm tên nhà ga..."
-                    className="w-full pl-9 pr-4 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-blue-600"
-                  />
-                </div>
+      <main className="flex-1">
+        {pageLoading ? (
+          <div className="py-28 flex flex-col items-center justify-center gap-3 text-[#0B4F9F]">
+            <RefreshCw className="w-8 h-8 animate-spin" />
+            <span className="text-sm font-semibold">Đang tải dữ liệu Metro Quý Công...</span>
+          </div>
+        ) : (
+          renderCurrentPage()
+        )}
+      </main>
+
+      <footer className="bg-slate-900 text-slate-300 border-t border-slate-800 mt-12">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+          <div className="grid md:grid-cols-4 gap-8 text-sm">
+            <div className="space-y-3">
+              <div className="flex items-center gap-2.5 text-white font-extrabold text-lg">
+                <Train className="w-6 h-6 text-emerald-400" />
+                METRO QUÝ CÔNG
               </div>
-
-              {/* Chú thích + chuyển chế độ xem */}
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
-                <span className="font-extrabold text-slate-900">{stationCounts.total} nhà ga</span>
-                <span className="flex items-center gap-1.5 text-slate-700">
-                  <span className="w-3.5 h-3.5 rounded-full bg-emerald-500 ring-4 ring-emerald-100" />
-                  Hoạt động ({stationCounts.active})
-                </span>
-                <span className="flex items-center gap-1.5 text-slate-700">
-                  <span className="w-3.5 h-3.5 rounded-full bg-amber-400 ring-4 ring-amber-100" />
-                  Bảo trì ({stationCounts.maintenance})
-                </span>
-                <span className="text-slate-400">Tự cập nhật theo dữ liệu nhà ga</span>
-                <div className="ml-auto flex gap-1 bg-slate-100 p-1 rounded-xl">
-                  <button
-                    type="button"
-                    onClick={() => setRouteView('map')}
-                    className={`px-3 py-1.5 rounded-lg font-bold transition-all ${routeView === 'map' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
-                  >
-                    Sơ đồ tuyến
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRouteView('list')}
-                    className={`px-3 py-1.5 rounded-lg font-bold transition-all ${routeView === 'list' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
-                  >
-                    Danh sách
-                  </button>
-                </div>
-              </div>
-
-              {routeView === 'map' && (
-                <div className="rounded-3xl border border-slate-200 bg-slate-50/70 overflow-x-auto">
-                  <div className="min-w-[760px] px-6 py-8">
-                    {routeMapRows.length === 0 && (
-                      <p className="text-center text-sm text-slate-500 py-10">Chưa có nhà ga nào.</p>
-                    )}
-                    {routeMapRows.map((slots, r) => {
-                      const hasNext = r < routeMapRows.length - 1;
-                      const used = slots.map((x, i) => (x ? i : -1)).filter((i) => i >= 0);
-                      const minSlot = Math.min(...used);
-                      const maxSlot = Math.max(...used);
-                      const touchLeft = (r > 0 && r % 2 === 0) || (r % 2 === 1 && hasNext);
-                      const touchRight = r % 2 === 1 || (r % 2 === 0 && hasNext);
-                      const leftPct = touchLeft ? 0 : ((minSlot + 0.5) / MAP_COLS) * 100;
-                      const rightPct = touchRight ? 0 : 100 - ((maxSlot + 0.5) / MAP_COLS) * 100;
-                      const exitRight = r % 2 === 0;
-                      return (
-                        <div key={r} className="relative pb-8">
-                          {/* đường tuyến ngang */}
-                          <div
-                            className="absolute top-[10px] h-1 rounded-full bg-blue-600 shadow-[0_0_8px_rgba(37,99,235,0.45)]"
-                            style={{ left: `${leftPct}%`, right: `${rightPct}%` }}
-                          />
-                          {/* đoạn nối sang hàng kế tiếp */}
-                          {hasNext && (
-                            <div
-                              className={`absolute top-[10px] bottom-[-10px] w-1 rounded-full bg-blue-600 shadow-[0_0_8px_rgba(37,99,235,0.45)] ${exitRight ? 'right-0' : 'left-0'}`}
-                            />
-                          )}
-                          <div className="relative grid grid-cols-4">
-                            {slots.map((item, c) => {
-                              if (!item) return <div key={c} />;
-                              const { st, order } = item;
-                              const ok = st.status === 'Hoạt động';
-                              const matched = !searchQuery.trim() || st.name.toLowerCase().includes(searchQuery.toLowerCase());
-                              return (
-                                <div
-                                  key={st.id}
-                                  className={`flex flex-col items-center text-center px-1 transition-opacity ${matched ? '' : 'opacity-25'}`}
-                                >
-                                  <div className="h-6 flex items-center justify-center">
-                                    <span
-                                      className={`block w-3.5 h-3.5 rounded-full border-2 border-white ring-4 ${
-                                        ok ? 'bg-emerald-500 ring-emerald-200/70' : 'bg-amber-400 ring-amber-200/80'
-                                      }`}
-                                    />
-                                  </div>
-                                  <p className="mt-2 text-sm font-extrabold text-slate-900 leading-tight">{st.name}</p>
-                                  <p className={`mt-1 text-xs font-bold ${ok ? 'text-emerald-700' : 'text-amber-700'}`}>{st.status}</p>
-                                  <p className="mt-1 text-[11px] text-slate-500">{st.hours}</p>
-                                  <p className="mt-1 text-[11px] font-semibold text-blue-700">
-                                    {order === 1 ? 'Ga đầu tuyến' : order === stations.length ? 'Ga cuối tuyến' : `Ga ${order}`}
-                                  </p>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {routeView === 'list' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {filteredStations.map((st) => (
-                    <div
-                      key={st.id}
-                      className="p-4 rounded-2xl border border-slate-200 bg-slate-50/50 flex items-center justify-between gap-3"
-                    >
-                      <div>
-                        <p className="text-[11px] font-bold text-blue-700">{st.id} • {st.line}</p>
-                        <h3 className="text-sm font-bold text-slate-900 mt-0.5">{st.name}</h3>
-                        <p className="text-xs text-slate-500 mt-1 flex items-center gap-1">
-                          <Clock className="w-3 h-3" />
-                          {st.hours} • 5-10 phút/chuyến
-                        </p>
-                      </div>
-                      <span
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 ${
-                          st.status === 'Hoạt động'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : 'bg-amber-50 text-amber-700 border border-amber-200'
-                        }`}
-                      >
-                        {st.status}
-                      </span>
-                    </div>
-                  ))}
-                  {filteredStations.length === 0 && (
-                    <p className="col-span-full text-center text-sm text-slate-500 py-8">Không tìm thấy nhà ga phù hợp.</p>
-                  )}
-                </div>
-              )}
+              <p className="text-xs text-slate-400 leading-relaxed">
+                Hệ thống Đường sắt Đô thị Thủ đô Hà Nội – Giải pháp giao thông công cộng văn minh, đúng giờ, thân thiện môi trường.
+              </p>
             </div>
-          )}
-        </main>
-      )}
 
-      {/* ====================================================================
-          ADMIN PORTAL
-      ==================================================================== */}
-      {portal === 'admin' && (
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
-          {/* Admin Sub-navigation */}
-          <div className="flex flex-wrap gap-2 bg-white p-2 rounded-2xl border border-slate-200 shadow-sm">
-            <button
-              type="button"
-              onClick={() => setAdminTab('dashboard')}
-              className={`flex-1 sm:flex-none px-4 py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-all ${
-                adminTab === 'dashboard'
-                  ? 'bg-slate-900 text-white shadow'
-                  : 'text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              <BarChart3 className="w-4 h-4" />
-              Tổng quan & Doanh thu
-            </button>
-            <button
-              type="button"
-              onClick={() => setAdminTab('stations')}
-              className={`flex-1 sm:flex-none px-4 py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-all ${
-                adminTab === 'stations'
-                  ? 'bg-slate-900 text-white shadow'
-                  : 'text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              <Building2 className="w-4 h-4" />
-              Quản lý Nhà ga & Giá vé ({stations.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setAdminTab('orders')}
-              className={`flex-1 sm:flex-none px-4 py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-all ${
-                adminTab === 'orders'
-                  ? 'bg-slate-900 text-white shadow'
-                  : 'text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              <FileText className="w-4 h-4" />
-              Quản lý Đơn hàng & Vé ({orders.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setAdminTab('customers')}
-              className={`flex-1 sm:flex-none px-4 py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-all ${
-                adminTab === 'customers'
-                  ? 'bg-slate-900 text-white shadow'
-                  : 'text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              <Users className="w-4 h-4" />
-              Quản lý Khách hàng ({customerRows.length})
-            </button>
+            <div>
+              <h4 className="text-white font-bold mb-3">Dịch vụ hành khách</h4>
+              <ul className="space-y-2 text-xs text-slate-400">
+                <li>
+                  <button onClick={() => navigate('routes')} className="hover:text-white">
+                    Tra cứu tuyến đường
+                  </button>
+                </li>
+                <li>
+                  <button onClick={() => navigate('stations')} className="hover:text-white">
+                    Danh sách 22 nhà ga
+                  </button>
+                </li>
+                <li>
+                  <button onClick={() => navigate('fares')} className="hover:text-white">
+                    Bảng giá vé & Ưu đãi HSSV
+                  </button>
+                </li>
+                <li>
+                  <button onClick={() => navigate('booking')} className="hover:text-white">
+                    Đặt vé điện tử QR
+                  </button>
+                </li>
+              </ul>
+            </div>
+
+            <div>
+              <h4 className="text-white font-bold mb-3">Tài khoản & Hỗ trợ</h4>
+              <ul className="space-y-2 text-xs text-slate-400">
+                <li>
+                  <button onClick={() => navigate('tickets')} className="hover:text-white">
+                    Ví vé điện tử của tôi
+                  </button>
+                </li>
+                <li>
+                  <button onClick={() => navigate('history')} className="hover:text-white">
+                    Lịch sử giao dịch
+                  </button>
+                </li>
+                <li>
+                  <button onClick={() => navigate('support')} className="hover:text-white">
+                    Trung tâm hỗ trợ & FAQ
+                  </button>
+                </li>
+                <li>
+                  <button onClick={() => navigate('not-found-404')} className="hover:text-white">
+                    Kiểm thử trang 404
+                  </button>
+                </li>
+              </ul>
+            </div>
+
+            <div className="space-y-3">
+              <h4 className="text-white font-bold">Điều khiển dữ liệu Demo</h4>
+              <p className="text-xs text-slate-400">
+                Dữ liệu được lưu bền vững trên trình duyệt của bạn. Bạn có thể đặt lại về trạng thái mẫu bất cứ lúc nào.
+              </p>
+              <button
+                onClick={handleResetDemo}
+                className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-emerald-400 border border-slate-700 flex items-center gap-2 transition"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Khôi phục dữ liệu mẫu
+              </button>
+            </div>
           </div>
 
-          {/* ADMIN TAB 1: DASHBOARD */}
-          {adminTab === 'dashboard' && (
-            <div className="space-y-6">
-              {/* KPI Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-                  <p className="text-xs font-bold text-slate-500 uppercase">Tổng doanh thu</p>
-                  <h3 className="text-2xl font-extrabold text-blue-700 mt-1.5">
-                    {totalRevenue.toLocaleString('vi-VN')}đ
-                  </h3>
-                  <p className="text-xs text-emerald-600 font-semibold mt-2">
-                    Metro Quý Công • Cập nhật realtime
-                  </p>
-                </div>
-                <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-                  <p className="text-xs font-bold text-slate-500 uppercase">Vé đã bán</p>
-                  <h3 className="text-2xl font-extrabold text-slate-900 mt-1.5">
-                    {ticketsSold} vé
-                  </h3>
-                  <p className="text-xs text-slate-500 font-semibold mt-2">
-                    {paidOrders.length} đơn đã thanh toán • {refundedCount} đơn đã hoàn
-                  </p>
-                </div>
-                <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-                  <p className="text-xs font-bold text-slate-500 uppercase">Lượt qua cổng</p>
-                  <h3 className="text-2xl font-extrabold text-teal-600 mt-1.5">
-                    {gateScansCount} lượt
-                  </h3>
-                  <p className="text-xs text-slate-500 font-semibold mt-2">
-                    Nhà ga hoạt động: {activeStationsCount} / {stations.length}
-                  </p>
-                </div>
-                <div className="bg-white p-5 rounded-2xl border border-indigo-200 shadow-sm">
-                  <p className="text-xs font-bold text-slate-500 uppercase">Tỷ lệ vé sinh viên</p>
-                  <h3 className="text-2xl font-extrabold text-indigo-700 mt-1.5">
-                    {studentTicketRatio}%
-                  </h3>
-                  <p className="text-xs text-amber-700 font-semibold mt-2">
-                    Hoàn tiền: lượt 15 phút, ngày 1 ngày, tháng 3 ngày (chưa quét)
-                  </p>
-                </div>
-              </div>
+          <div className="mt-8 pt-6 border-t border-slate-800 text-xs text-slate-500 flex flex-wrap justify-between gap-2">
+            <span>© 2026 METRO QUÝ CÔNG. Phiên bản trải nghiệm Demo MVP.</span>
+            <span>Hotline hỗ trợ 24/7: 1900 6886</span>
+          </div>
+        </div>
+      </footer>
 
-              {/* 7-Day Revenue Bar Chart */}
-              <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm">
-                <div className="flex items-center justify-between mb-6">
-                  <div>
-                    <h3 className="text-base font-extrabold text-slate-900">
-                      Biểu đồ doanh thu 7 ngày - Metro Quý Công
-                    </h3>
-                    <p className="text-xs text-slate-500">Tính từ đơn hàng thực tế (không gồm vé đã hoàn) • Đơn vị: VNĐ</p>
-                  </div>
-                </div>
-                <div className="h-56 flex items-end justify-between gap-2 sm:gap-4 pt-6">
-                  {revenue7Days.map((item) => {
-                    const heightPct = Math.round((item.value / revenueMax) * 100);
-                    return (
-                      <div key={item.key} title={`${item.value.toLocaleString('vi-VN')}đ`} className="flex-1 flex flex-col items-center gap-2 h-full justify-end">
-                        <span className="text-[11px] font-bold text-slate-600">{item.label}</span>
-                        <div className="w-full max-w-[48px] bg-slate-100 rounded-t-xl h-full flex items-end overflow-hidden">
-                          <div
-                            style={{ height: `${heightPct}%` }}
-                            className="w-full bg-gradient-to-t from-blue-700 to-teal-500 rounded-t-xl transition-all duration-500"
-                          />
-                        </div>
-                        <span className="text-[10px] sm:text-xs font-bold text-slate-700 text-center whitespace-nowrap">{item.day}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          )}
+      <div className="fixed top-20 right-4 z-50 space-y-2 max-w-sm w-full pointer-events-none">
+        {toasts.map((t) => (
+          <div
+            key={t.id}
+            className={`pointer-events-auto p-3.5 rounded-xl shadow-lg border text-xs font-semibold flex items-start gap-2.5 bg-white ${
+              t.type === 'success'
+                ? 'border-emerald-300 text-emerald-900'
+                : t.type === 'error'
+                ? 'border-rose-300 text-rose-900'
+                : t.type === 'warning'
+                ? 'border-amber-300 text-amber-900'
+                : 'border-blue-300 text-blue-900'
+            }`}
+          >
+            {t.type === 'success' && <CheckCircle2 className="w-4 h-4 text-[#059669] shrink-0" />}
+            {t.type === 'error' && <XCircle className="w-4 h-4 text-rose-600 shrink-0" />}
+            {t.type === 'warning' && <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />}
+            {t.type === 'info' && <Info className="w-4 h-4 text-[#0B4F9F] shrink-0" />}
+            <span className="flex-1 leading-relaxed">{t.message}</span>
+          </div>
+        ))}
+      </div>
 
-          {/* ADMIN TAB 2: STATION & FARE MANAGEMENT */}
-          {adminTab === 'stations' && (
-            <div className="space-y-6">
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                {/* Add Station Form */}
-                <form
-                  onSubmit={handleAddStation}
-                  className="lg:col-span-2 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row gap-3 items-end"
-                >
-                  <div className="flex-1 w-full">
-                    <label className="block text-xs font-bold text-slate-600 uppercase mb-1">
-                      Tên nhà ga mới
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={newStationName}
-                      onChange={(e) => setNewStationName(e.target.value)}
-                      placeholder="VD: Ga Quý Công Đông"
-                      className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
-                    />
-                  </div>
-                  <div className="w-full sm:w-44">
-                    <label className="block text-xs font-bold text-slate-600 uppercase mb-1">
-                      Giờ hoạt động
-                    </label>
-                    <input
-                      type="text"
-                      value={newStationHours}
-                      onChange={(e) => setNewStationHours(e.target.value)}
-                      className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-bold flex items-center justify-center gap-1.5 transition-all shrink-0"
-                  >
-                    <Plus className="w-4 h-4" />
-                    Thêm nhà ga
-                  </button>
-                </form>
+      <ConfirmModal modal={confirmModal} onClose={() => setConfirmModal(null)} />
 
-                {/* Base Fare Configuration Form */}
-                <form
-                  onSubmit={handleUpdateBaseFare}
-                  className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between gap-3"
-                >
-                  <div>
-                    <label className="flex items-center gap-1.5 text-xs font-bold text-slate-600 uppercase mb-1">
-                      <SlidersHorizontal className="w-3.5 h-3.5 text-blue-700" />
-                      Giá cơ bản mỗi chặng (VNĐ)
-                    </label>
-                    <input
-                      type="number"
-                      min={500}
-                      step={500}
-                      required
-                      value={fareInput}
-                      onChange={(e) => setFareInput(e.target.value)}
-                      className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-blue-600"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-all"
-                  >
-                    Lưu bảng giá ({baseFarePerStation.toLocaleString('vi-VN')}đ/chặng)
-                  </button>
-                </form>
-              </div>
-
-              {/* Promo Code Management */}
-              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-                    <Tag className="w-4 h-4 text-teal-600" />
-                    Quản lý Mã giảm giá ({promoCodes.length})
-                  </h3>
-                </div>
-                <form onSubmit={handleAddPromoCode} className="grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Mã Code</label>
-                    <input
-                      type="text"
-                      required
-                      value={newPromoCode}
-                      onChange={(e) => setNewPromoCode(e.target.value)}
-                      placeholder="VD: SINHVIEN15"
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold uppercase focus:outline-none focus:ring-2 focus:ring-blue-600"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Loại giảm</label>
-                    <select
-                      value={newPromoType}
-                      onChange={(e) => setNewPromoType(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
-                    >
-                      <option value="percent">Phần trăm (%)</option>
-                      <option value="fixed">Số tiền (VNĐ)</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Giá trị</label>
-                    <input
-                      type="number"
-                      min={1}
-                      required
-                      value={newPromoValue}
-                      onChange={(e) => setNewPromoValue(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Mô tả</label>
-                    <input
-                      type="text"
-                      value={newPromoDesc}
-                      onChange={(e) => setNewPromoDesc(e.target.value)}
-                      placeholder="Giảm 15%..."
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="py-2 px-4 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold transition-all"
-                  >
-                    + Thêm mã
-                  </button>
-                </form>
-
-                <div className="flex flex-wrap gap-2 pt-2">
-                  {promoCodes.map((p) => (
-                    <div
-                      key={p.code}
-                      className={`pl-3 pr-1 py-1 rounded-xl border text-xs font-bold flex items-center gap-2 ${
-                        p.active
-                          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                          : 'bg-slate-100 border-slate-200 text-slate-400'
-                      }`}
-                    >
-                      <span className={p.active ? '' : 'line-through'}>{p.code}</span>
-                      <span className="text-[10px] font-normal">({p.description})</span>
-                      <button
-                        type="button"
-                        onClick={() => togglePromoStatus(p.code)}
-                        className="px-2 py-0.5 rounded-lg bg-white/80 hover:bg-white border border-slate-200 text-[10px] text-slate-700"
-                      >
-                        {p.active ? 'Tắt' : 'Bật'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditingPromo({ code: p.code, type: p.type, value: String(p.value), description: p.description })}
-                        className="px-2 py-0.5 rounded-lg bg-white/80 hover:bg-white border border-slate-200 text-[10px] text-blue-700"
-                      >
-                        Sửa
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeletePromo(p.code)}
-                        className="px-2 py-0.5 rounded-lg bg-white/80 hover:bg-rose-50 border border-slate-200 text-[10px] text-rose-600"
-                      >
-                        Xóa
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Stations Table */}
-              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase">
-                        <th className="py-3.5 px-4">Mã ga</th>
-                        <th className="py-3.5 px-4">Tên nhà ga</th>
-                        <th className="py-3.5 px-4">Giờ hoạt động</th>
-                        <th className="py-3.5 px-4">Trạng thái</th>
-                        <th className="py-3.5 px-4 text-right">Thao tác</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 text-sm">
-                      {stations.map((st) => (
-                        <tr key={st.id} className="hover:bg-slate-50/80">
-                          <td className="py-3.5 px-4 font-bold text-slate-600">{st.id}</td>
-                          <td className="py-3.5 px-4 font-bold text-slate-900">{st.name}</td>
-                          <td className="py-3.5 px-4 text-slate-600">{st.hours}</td>
-                          <td className="py-3.5 px-4">
-                            <span
-                              className={`px-2.5 py-1 rounded-full text-xs font-bold ${
-                                st.status === 'Hoạt động'
-                                  ? 'bg-emerald-50 text-emerald-700'
-                                  : 'bg-amber-50 text-amber-700'
-                              }`}
-                            >
-                              {st.status}
-                            </span>
-                          </td>
-                          <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                            <div className="inline-flex gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => toggleStationStatus(st.id)}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-all"
-                              >
-                                <RefreshCw className="w-3.5 h-3.5" />
-                                Đổi trạng thái
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setEditingStation({ id: st.id, name: st.name, hours: st.hours })}
-                                className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold transition-all"
-                              >
-                                Sửa
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteStation(st)}
-                                className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold transition-all"
-                              >
-                                Xóa
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* ADMIN TAB 3: ORDER MANAGEMENT */}
-          {/* ADMIN TAB 4: KHÁCH HÀNG */}
-          {adminTab === 'customers' && (
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-              <div className="p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-base font-extrabold text-slate-900">
-                    Quản lý Khách hàng ({customerRows.length})
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Xem thông tin, lịch sử mua vé và khóa / mở khóa tài khoản khách hàng.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <div className="relative w-full sm:w-64">
-                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2" />
-                    <input
-                      type="text"
-                      value={customerSearch}
-                      onChange={(e) => setCustomerSearch(e.target.value)}
-                      placeholder="Tìm tên, email, số điện thoại..."
-                      className="w-full pl-9 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-blue-600"
-                    />
-                  </div>
-                  {REMOTE && (
-                    <button type="button" onClick={refreshCustomers} title="Tải lại" className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700">
-                      <RefreshCw className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="bg-slate-50 text-left text-[11px] uppercase text-slate-500">
-                      <th className="px-4 py-3 font-bold">Khách hàng</th>
-                      <th className="px-4 py-3 font-bold">Số điện thoại</th>
-                      <th className="px-4 py-3 font-bold text-right">Số đơn</th>
-                      <th className="px-4 py-3 font-bold text-right">Đã chi (chưa tính vé hoàn)</th>
-                      <th className="px-4 py-3 font-bold">Trạng thái</th>
-                      <th className="px-4 py-3 font-bold text-right">Thao tác</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {customerRows.length === 0 && (
-                      <tr>
-                        <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
-                          Chưa có khách hàng nào phù hợp.
-                        </td>
-                      </tr>
-                    )}
-                    {customerRows.map((c) => (
-                      <React.Fragment key={c.id}>
-                        <tr className="border-t border-slate-100 hover:bg-slate-50">
-                          <td className="px-4 py-3">
-                            <div className="font-bold text-slate-900">{c.name || '(chưa đặt tên)'}</div>
-                            <div className="text-slate-500">{c.email}</div>
-                          </td>
-                          <td className="px-4 py-3 text-slate-700">{c.phone || '—'}</td>
-                          <td className="px-4 py-3 text-right font-bold text-slate-800">{c.orderCount}</td>
-                          <td className="px-4 py-3 text-right font-bold text-slate-800">{c.spent.toLocaleString('vi-VN')}đ</td>
-                          <td className="px-4 py-3">
-                            <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${c.locked ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}`}>
-                              {c.locked ? 'Đã khóa' : 'Hoạt động'}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3">
-                            <div className="flex flex-wrap justify-end gap-1.5">
-                              <button type="button" onClick={() => setExpandedCustomer(expandedCustomer === c.id ? null : c.id)} className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold">
-                                {expandedCustomer === c.id ? 'Ẩn đơn' : 'Xem đơn'}
-                              </button>
-                              <button type="button" onClick={() => handleToggleLock(c)} className={`px-2.5 py-1 rounded-lg font-bold border ${c.locked ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200' : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'}`}>
-                                {c.locked ? 'Mở khóa' : 'Khóa'}
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                        {expandedCustomer === c.id && (
-                          <tr className="bg-slate-50/70">
-                            <td colSpan={6} className="px-4 py-3">
-                              {c.orders.length === 0 ? (
-                                <p className="text-slate-400">Khách này chưa mua vé nào.</p>
-                              ) : (
-                                <ul className="space-y-1">
-                                  {c.orders.map((o) => (
-                                    <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 text-slate-700">
-                                      <span>
-                                        <span className="font-bold">{o.id}</span> • {o.ticketType} • {o.fromStation} → {o.toStation}
-                                      </span>
-                                      <span>
-                                        {(o.totalPrice || 0).toLocaleString('vi-VN')}đ • {o.isRefunded ? 'Đã hoàn tiền' : o.usageStatus}
-                                      </span>
-                                    </li>
-                                  ))}
-                                </ul>
-                              )}
-                            </td>
-                          </tr>
-                        )}
-                      </React.Fragment>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {adminTab === 'orders' && (
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-              <div className="p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-base font-extrabold text-slate-900">
-                    Quản lý Đơn hàng & Vé Metro Quý Công ({filteredOrders.length})
-                  </h3>
-                  <p className="text-xs text-rose-700 font-semibold mt-0.5">
-                    Hoàn tiền 100% nếu chưa quét qua cổng: vé lượt 15 phút, vé ngày 1 ngày, vé tháng 3 ngày
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative w-full sm:w-56">
-                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2" />
-                    <input
-                      type="text"
-                      value={orderSearch}
-                      onChange={(e) => setOrderSearch(e.target.value)}
-                      placeholder="Tìm mã vé, khách hàng, ga..."
-                      className="w-full pl-9 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-blue-600"
-                    />
-                  </div>
-                  {['all', 'Còn hiệu lực', 'Đã sử dụng', 'Đã hoàn tiền'].map((statusKey) => (
-                    <button
-                      key={statusKey}
-                      type="button"
-                      onClick={() => setOrderStatusFilter(statusKey)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                        orderStatusFilter === statusKey
-                          ? 'bg-slate-900 text-white'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                      }`}
-                    >
-                      {statusKey === 'all' ? 'Tất cả vé' : statusKey}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase">
-                      <th className="py-3.5 px-4">Mã vé</th>
-                      <th className="py-3.5 px-4">Khách hàng</th>
-                      <th className="py-3.5 px-4">Hành trình</th>
-                      <th className="py-3.5 px-4">Loại vé</th>
-                      <th className="py-3.5 px-4">Số tiền</th>
-                      <th className="py-3.5 px-4">Tình trạng vé</th>
-                      <th className="py-3.5 px-4">Chính sách hoàn tiền</th>
-                      <th className="py-3.5 px-4 text-right">Chi tiết</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 text-sm">
-                    {filteredOrders.length === 0 && (
-                      <tr>
-                        <td colSpan={8} className="py-10 text-center text-xs text-slate-500">
-                          Không tìm thấy đơn hàng phù hợp.
-                        </td>
-                      </tr>
-                    )}
-                    {filteredOrders.map((order) => (
-                      <tr key={order.id} className="hover:bg-slate-50/80">
-                        <td className="py-3.5 px-4 font-bold text-blue-700 whitespace-nowrap">
-                          {order.id}
-                        </td>
-                        <td className="py-3.5 px-4 font-semibold text-slate-900">
-                          {order.customerName}
-                        </td>
-                        <td className="py-3.5 px-4 text-slate-600">
-                          {order.fromStation} → {order.toStation}
-                        </td>
-                        <td className="py-3.5 px-4 text-slate-700 whitespace-nowrap">
-                          <div>{order.ticketType} (x{order.quantity})</div>
-                          {order.isStudent && (
-                            <div className="text-[11px] font-bold text-indigo-700">
-                              🎓 {order.studentUniversity} ({order.studentIdCode})
-                            </div>
-                          )}
-                          {order.promoCode && (
-                            <div className="text-[11px] font-bold text-emerald-700">
-                              🏷️ {order.promoCode} (-{order.promoDiscount?.toLocaleString('vi-VN')}đ)
-                            </div>
-                          )}
-                        </td>
-                        <td className="py-3.5 px-4 font-bold text-slate-900 whitespace-nowrap">
-                          {order.totalPrice.toLocaleString('vi-VN')}đ
-                        </td>
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          <span
-                            className={`px-2.5 py-1 rounded-full text-xs font-bold ${
-                              order.isRefunded
-                                ? 'bg-rose-50 text-rose-700'
-                                : (order.usageStatus || 'Còn hiệu lực') === 'Còn hiệu lực'
-                                ? 'bg-emerald-50 text-emerald-700'
-                                : 'bg-slate-100 text-slate-600'
-                            }`}
-                          >
-                            {order.usageStatus || 'Còn hiệu lực'}
-                            {!order.isRefunded &&
-                              (isUnlimitedTicket(order)
-                                ? ' • không giới hạn lượt'
-                                : ` • còn ${order.remainingTrips ?? order.quantity} chuyến`)}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          {order.isRefunded ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 text-xs font-bold border border-rose-200">
-                              Đã hoàn tiền 100%
-                            </span>
-                          ) : getRefundRemainingMs(order) > 0 ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 text-xs font-bold border border-amber-200">
-                              <Clock className="w-3 h-3" />
-                              Còn {formatCountdown(getRefundRemainingMs(order))} để hoàn
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-500 text-xs font-bold border border-slate-200">
-                              <Lock className="w-3 h-3" />
-                              Hết hạn hoàn tiền
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => setInspectedTicket(order)}
-                            className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition-all"
-                          >
-                            Xem QR
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </main>
-      )}
+      <MetroChatbotWidget db={db} onAddMessage={addChatMessage} />
     </div>
   );
 }
