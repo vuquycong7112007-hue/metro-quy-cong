@@ -60,6 +60,111 @@ const buildDemoStudentCardSvg = (
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 };
 
+// ============================================================================
+// HÀM TIỆN ÍCH (file gốc bị thiếu, đã bổ sung)
+// ============================================================================
+const HANOI_SCHOOLS = VIETNAM_SCHOOLS;
+const DEMO_STUDENT_CARD_SVG = buildDemoStudentCardSvg();
+
+const formatCurrency = (n) => `${Number(n || 0).toLocaleString('vi-VN')}đ`;
+
+const formatDateTime = (iso) => {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleString('vi-VN');
+};
+
+// Tìm lộ trình giữa 2 ga: đi thẳng 1 tuyến, hoặc đổi tàu tại 1 ga trung chuyển.
+function findMetroRoute(originId, destinationId, db) {
+  const oId = Number(originId);
+  const dId = Number(destinationId);
+  if (!oId || !dId || oId === dId) return null;
+  const stationOf = (id) => db.stations.find((s) => s.id === id);
+  const lineOf = (id) => db.metro_lines.find((l) => l.id === id);
+  const origin = stationOf(oId);
+  const destination = stationOf(dId);
+  if (!origin || !destination) return null;
+
+  const stopsOfLine = (lineId) =>
+    db.line_stations.filter((ls) => ls.lineId === lineId).sort((a, b) => a.order - b.order);
+
+  // Cắt đoạn từ ga a đến ga b trên 1 tuyến (đi xuôi hoặc ngược)
+  const slice = (lineId, aId, bId) => {
+    const stops = stopsOfLine(lineId);
+    const i = stops.findIndex((s) => s.stationId === aId);
+    const j = stops.findIndex((s) => s.stationId === bId);
+    if (i < 0 || j < 0 || i === j) return null;
+    const seg = i < j ? stops.slice(i, j + 1) : stops.slice(j, i + 1).reverse();
+    let km = 0;
+    let minutes = 0;
+    for (let k = 1; k < seg.length; k++) {
+      km += Math.abs(seg[k].distanceKm - seg[k - 1].distanceKm);
+      // thời gian giữa 2 ga liền kề = timeFromPrev của ga có order lớn hơn
+      minutes += i < j ? seg[k].timeFromPrev : seg[k - 1].timeFromPrev;
+    }
+    return {
+      line: lineOf(lineId),
+      stations: seg.map((s) => stationOf(s.stationId)),
+      km,
+      minutes
+    };
+  };
+
+  const lineIdsOf = (stId) => [...new Set(db.line_stations.filter((ls) => ls.stationId === stId).map((ls) => ls.lineId))];
+  const oLines = lineIdsOf(oId);
+  const dLines = lineIdsOf(dId);
+
+  let best = null; // { legs, transferStation }
+  const consider = (legs, transferStation) => {
+    const stops = legs.reduce((s, l) => s + (l.stations.length - 1), 0);
+    if (!best || stops < best.stops) best = { legs, transferStation, stops };
+  };
+
+  // 1. Đi thẳng
+  oLines.filter((l) => dLines.includes(l)).forEach((l) => {
+    const leg = slice(l, oId, dId);
+    if (leg) consider([leg], null);
+  });
+
+  // 2. Đổi tàu 1 lần
+  if (!best) {
+    oLines.forEach((la) => {
+      dLines.forEach((lb) => {
+        if (la === lb) return;
+        const hubs = stopsOfLine(la)
+          .map((s) => s.stationId)
+          .filter((id) => stopsOfLine(lb).some((s) => s.stationId === id));
+        hubs.forEach((hubId) => {
+          const leg1 = slice(la, oId, hubId);
+          const leg2 = slice(lb, hubId, dId);
+          if (leg1 && leg2) consider([leg1, leg2], stationOf(hubId));
+        });
+      });
+    });
+  }
+
+  if (!best) return null;
+  const { legs, transferStation, stops } = best;
+  const allStations = [];
+  legs.forEach((l, i) => l.stations.forEach((s, k) => { if (!(i > 0 && k === 0)) allStations.push(s); }));
+  const baseFare = legs[0].line?.baseFare ?? 8000;
+  const perStation = legs[0].line?.farePerStation ?? 1500;
+
+  return {
+    origin,
+    destination,
+    legs,
+    lines: legs.map((l) => l.line),
+    isTransfer: legs.length > 1,
+    transferStation,
+    stopsCount: stops,
+    intermediateStations: allStations.slice(1, -1),
+    distanceKm: Math.round(legs.reduce((s, l) => s + l.km, 0) * 10) / 10,
+    estimatedMinutes: legs.reduce((s, l) => s + l.minutes, 0) + (legs.length > 1 ? 5 : 0),
+    singleFare: Math.min(22000, baseFare + perStation * (stops - 1))
+  };
+}
+
 const INITIAL_DB = {
   users: [
     {
