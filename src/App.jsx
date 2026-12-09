@@ -10,7 +10,7 @@ import {
   LayoutDashboard, Users, Plus, Save, Banknote, Receipt
 } from 'lucide-react';
 
-const STORAGE_KEY = 'METRO_QUY_CONG_CUSTOMER_MVP_V1';
+const STORAGE_KEY = 'METRO_QUY_CONG_CUSTOMER_MVP_V2';
 
 const VIETNAM_SCHOOLS = [
   'Đại học Thăng Long',
@@ -64,6 +64,40 @@ const buildDemoStudentCardSvg = (
 // HÀM TIỆN ÍCH (file gốc bị thiếu, đã bổ sung)
 // ============================================================================
 const HANOI_SCHOOLS = VIETNAM_SCHOOLS;
+const PHONE_REGEX = /^0\d{9}$/;
+
+// ----- Chính sách hoàn tiền: hoàn 100% nếu vé CHƯA QUÉT và còn trong thời hạn -----
+const REFUND_WINDOWS = {
+  SINGLE: { ms: 15 * 60 * 1000, label: '15 phút' },
+  DAY: { ms: 24 * 3600 * 1000, label: '24 giờ' },
+  MONTH: { ms: 3 * 24 * 3600 * 1000, label: '3 ngày' },
+  STUDENT: { ms: 3 * 24 * 3600 * 1000, label: '3 ngày' }
+};
+
+function getRefundInfo(tk, db, now = Date.now()) {
+  const tt = db.ticket_types.find((x) => x.id === tk.ticketTypeId);
+  const win = REFUND_WINDOWS[tt?.category] || REFUND_WINDOWS.SINGLE;
+  const order = db.orders.find((o) => o.id === tk.orderId);
+  const pay = db.payments.find((x) => x.orderId === tk.orderId && x.status === 'SUCCESS');
+  const paidAt = new Date(pay?.paidAt || tk.validFrom || tk.createdAt).getTime();
+  const deadline = paidAt + win.ms;
+  const amount = order ? Math.round((order.finalAmount || 0) / (order.quantity || 1)) : 0;
+  const base = { windowLabel: win.label, deadline, amount };
+  if (tk.status !== 'ACTIVE') return { ...base, eligible: false, reason: 'Vé không ở trạng thái hoạt động.' };
+  if (tk.scannedAt) return { ...base, eligible: false, reason: 'Vé đã quét qua cổng nên không thể hoàn tiền.' };
+  if (now > deadline) {
+    return { ...base, eligible: false, reason: `Đã quá hạn hoàn tiền (${tt?.name}: ${win.label} kể từ lúc thanh toán).` };
+  }
+  return { ...base, eligible: true, reason: '' };
+}
+
+const formatRemaining = (ms) => {
+  const m = Math.max(0, Math.floor(ms / 60000));
+  if (m >= 1440) return `${Math.floor(m / 1440)} ngày ${Math.floor((m % 1440) / 60)} giờ`;
+  if (m >= 60) return `${Math.floor(m / 60)} giờ ${m % 60} phút`;
+  return `${m} phút`;
+};
+
 const DEMO_STUDENT_CARD_SVG = buildDemoStudentCardSvg();
 
 const formatCurrency = (n) => `${Number(n || 0).toLocaleString('vi-VN')}đ`;
@@ -148,7 +182,7 @@ function findMetroRoute(originId, destinationId, db) {
   const allStations = [];
   legs.forEach((l, i) => l.stations.forEach((s, k) => { if (!(i > 0 && k === 0)) allStations.push(s); }));
   const baseFare = legs[0].line?.baseFare ?? 8000;
-  const perStation = legs[0].line?.farePerStation ?? 1500;
+  const perStation = legs[0].line?.farePerStation ?? 2000;
 
   return {
     origin,
@@ -161,7 +195,7 @@ function findMetroRoute(originId, destinationId, db) {
     intermediateStations: allStations.slice(1, -1),
     distanceKm: Math.round(legs.reduce((s, l) => s + l.km, 0) * 10) / 10,
     estimatedMinutes: legs.reduce((s, l) => s + l.minutes, 0) + (legs.length > 1 ? 5 : 0),
-    singleFare: Math.min(22000, baseFare + perStation * (stops - 1))
+    singleFare: baseFare + perStation * stops
   };
 }
 
@@ -208,7 +242,7 @@ const INITIAL_DB = {
       frequencyMinutes: 6,
       status: 'ACTIVE',
       baseFare: 8000,
-      farePerStation: 1500
+      farePerStation: 2000
     },
     {
       id: 2,
@@ -221,7 +255,7 @@ const INITIAL_DB = {
       frequencyMinutes: 6,
       status: 'ACTIVE',
       baseFare: 8000,
-      farePerStation: 1500
+      farePerStation: 2000
     },
     {
       id: 3,
@@ -234,7 +268,7 @@ const INITIAL_DB = {
       frequencyMinutes: 7,
       status: 'ACTIVE',
       baseFare: 8000,
-      farePerStation: 1500
+      farePerStation: 2000
     }
   ],
   stations: [
@@ -296,7 +330,7 @@ const INITIAL_DB = {
       code: 'SINGLE',
       name: 'Vé Lượt Tiêu Chuẩn',
       category: 'SINGLE',
-      description: 'Sử dụng 01 lượt di chuyển giữa ga đi và ga đến đã chọn. Giá tự động tính theo khoảng cách số ga (8.000đ – 22.000đ).',
+      description: 'Sử dụng 01 lượt di chuyển giữa ga đi và ga đến đã chọn. Giá = 8.000đ + 2.000đ × số ga di chuyển (tự động tính theo khoảng cách số ga).',
       basePrice: 8000,
       validityHours: 24,
       discountPercent: 0,
@@ -780,7 +814,7 @@ function MetroChatbotWidget({ db, onAddMessage }) {
     if (q.includes('giá vé') || q.includes('bao nhiêu tiền') || q.includes('bảng giá') || q.includes('vé tháng') || q.includes('sinh viên') || q.includes('hssv')) {
       return (
         `Bảng giá vé hiện hành tại **METRO QUÝ CÔNG**:\n` +
-        `1. **Vé Lượt Tiêu Chuẩn:** Từ 8.000đ – 22.000đ (tự động tính theo số ga di chuyển).\n` +
+        `1. **Vé Lượt Tiêu Chuẩn:** 8.000đ + 2.000đ × số ga di chuyển (ví dụ 1 ga = 10.000đ).\n` +
         `2. **Vé Ngày Không Giới Hạn:** 30.000đ (đi không giới hạn trong 24 giờ).\n` +
         `3. **Vé Tháng Phổ Thông:** 200.000đ (không giới hạn 30 ngày).\n` +
         `4. **Vé Tháng Ưu Tiên HSSV:** 100.000đ (giảm 50% cho học sinh, sinh viên khi chọn trường, điền MSSV và tải lên ảnh thẻ HSSV).`
@@ -949,7 +983,7 @@ function MetroChatbotWidget({ db, onAddMessage }) {
             <MessageSquare className="w-6 h-6" />
             <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-emerald-300 rounded-full animate-ping" />
           </div>
-          <span className="font-semibold text-sm pr-1">Hỏi AI Metro</span>
+          <span className="hidden sm:inline font-semibold text-sm pr-1">Hỏi AI Metro</span>
         </button>
       )}
     </div>
@@ -991,7 +1025,7 @@ function ConfirmModal({ modal, onClose }) {
 
 // Mã QR minh họa (demo): lưới 25x25 sinh từ chuỗi giá trị, có 3 ô định vị.
 // Không phải mã QR chuẩn ISO – chỉ dùng cho bản trình diễn.
-function UniqueQrSvg({ value = '', size = 160 }) {
+function UniqueQrSvg({ value = '', size = 160, className = '' }) {
   const N = 25;
   const cells = useMemo(() => {
     let h = 2166136261;
@@ -1019,7 +1053,7 @@ function UniqueQrSvg({ value = '', size = 160 }) {
     </g>
   );
   return (
-    <svg width={size} height={size} viewBox={`0 0 ${N} ${N}`} shapeRendering="crispEdges" className="bg-white rounded-lg p-1">
+    <svg width={size} height={size} viewBox={`0 0 ${N} ${N}`} shapeRendering="crispEdges" className={`bg-white rounded-lg p-1 ${className}`}>
       <rect width={N} height={N} fill="#fff" />
       {cells.map(([x, y]) => <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill="#0f172a" />)}
       {finder(0, 0)}
@@ -1043,6 +1077,31 @@ const fmtTime = (iso) => {
   return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleString('vi-VN');
 };
 const nextId = (arr) => (arr.length ? Math.max(...arr.map((x) => Number(x.id) || 0)) + 1 : 1);
+
+// Ô nhập số cho admin: chỉ lưu khi rời ô và giá trị hợp lệ (>= min), ngược lại trả về giá trị cũ
+function NumInput({ value, min = 0, max = Infinity, onCommit, onInvalid, className = '' }) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  const commit = () => {
+    const n = Number(text);
+    if (text.trim() === '' || !Number.isFinite(n) || n < min || n > max) {
+      setText(String(value));
+      if (onInvalid) onInvalid(`Giá trị phải là số từ ${min.toLocaleString('vi-VN')}${max === Infinity ? ' trở lên' : ` đến ${max}`}.`);
+      return;
+    }
+    if (n !== value) onCommit(n);
+  };
+  return (
+    <input
+      type="number"
+      className={className}
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+    />
+  );
+}
 
 function AdminBadge({ tone = 'slate', children }) {
   const map = {
@@ -1081,7 +1140,8 @@ function AdminPortal({ db, setDb }) {
   const stats = useMemo(() => {
     const paid = db.orders.filter((o) => o.status === 'PAID');
     return {
-      revenue: paid.reduce((s, o) => s + (o.finalAmount || 0), 0),
+      revenue: paid.reduce((s, o) => s + (o.finalAmount || 0) - (o.refundedAmount || 0), 0),
+      refunded: db.orders.reduce((s, o) => s + (o.refundedAmount || 0), 0),
       orders: db.orders.length,
       paid: paid.length,
       pending: db.orders.filter((o) => o.status === 'PENDING').length,
@@ -1098,7 +1158,7 @@ function AdminPortal({ db, setDb }) {
       .filter((o) => o.status === 'PAID')
       .forEach((o) => {
         const name = typeOf(o.ticketTypeId)?.name || 'Khác';
-        m[name] = (m[name] || 0) + (o.finalAmount || 0);
+        m[name] = (m[name] || 0) + (o.finalAmount || 0) - (o.refundedAmount || 0);
       });
     return Object.entries(m).sort((a, b) => b[1] - a[1]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1185,8 +1245,14 @@ function AdminPortal({ db, setDb }) {
     if (!window.confirm(refund ? `Hoàn tiền & hủy đơn ${o.orderCode}?` : `Hủy đơn ${o.orderCode}?`)) return;
     setDb((prev) => ({
       ...prev,
-      orders: prev.orders.map((x) => (x.id === o.id ? { ...x, status: 'CANCELLED' } : x)),
-      tickets: prev.tickets.map((t) => (t.orderId === o.id ? { ...t, status: 'CANCELLED' } : t)),
+      orders: prev.orders.map((x) =>
+        x.id === o.id
+          ? refund
+            ? { ...x, status: 'REFUNDED', refundedAmount: x.finalAmount }
+            : { ...x, status: 'CANCELLED' }
+          : x
+      ),
+      tickets: prev.tickets.map((t) => (t.orderId === o.id ? { ...t, status: refund ? 'REFUNDED' : 'CANCELLED' } : t)),
       payments: refund
         ? prev.payments.map((p) => (p.orderId === o.id && p.status === 'SUCCESS' ? { ...p, status: 'REFUNDED' } : p))
         : prev.payments
@@ -1214,13 +1280,15 @@ function AdminPortal({ db, setDb }) {
     e.preventDefault();
     const f = stationForm;
     if (!f.name.trim() || !f.code.trim()) return notify('error', 'Nhập mã ga và tên ga.');
+    if (db.stations.some((x) => x.id !== f.id && x.code.toLowerCase() === f.code.trim().toLowerCase()))
+      return notify('error', 'Mã ga đã tồn tại.');
     setDb((prev) => {
       if (f.id) return { ...prev, stations: prev.stations.map((s) => (s.id === f.id ? { ...s, ...f } : s)) };
       return {
         ...prev,
         stations: [
           ...prev.stations,
-          { ...f, id: nextId(prev.stations), facilities: [], isInterchange: false, openedYear: new Date().getFullYear() }
+          { ...f, name: f.name.trim(), code: f.code.trim().toUpperCase(), id: nextId(prev.stations), facilities: [], isInterchange: false, openedYear: new Date().getFullYear() }
         ]
       };
     });
@@ -1242,9 +1310,13 @@ function AdminPortal({ db, setDb }) {
     const f = { ...promoForm, code: promoForm.code.trim().toUpperCase() };
     if (!f.code || !f.title.trim()) return notify('error', 'Nhập mã và tiêu đề khuyến mãi.');
     if (!f.id && db.promotions.some((p) => p.code === f.code)) return notify('error', 'Mã khuyến mãi đã tồn tại.');
-    f.discountValue = Number(f.discountValue) || 0;
+    f.discountValue = Number(f.discountValue);
     f.maxDiscountAmount = Number(f.maxDiscountAmount) || 0;
     f.minOrderAmount = Number(f.minOrderAmount) || 0;
+    if (!Number.isFinite(f.discountValue) || f.discountValue <= 0) return notify('error', 'Giá trị giảm phải lớn hơn 0.');
+    if (f.discountType === 'PERCENT' && f.discountValue > 100) return notify('error', 'Giảm theo % không được quá 100.');
+    if (f.maxDiscountAmount < 0 || f.minOrderAmount < 0) return notify('error', 'Giảm tối đa và đơn tối thiểu không được âm.');
+    if (!/^[A-Z0-9]{3,20}$/.test(f.code)) return notify('error', 'Mã chỉ gồm chữ/số, dài 3–20 ký tự.');
     setDb((prev) =>
       f.id
         ? { ...prev, promotions: prev.promotions.map((p) => (p.id === f.id ? { ...p, ...f } : p)) }
@@ -1334,7 +1406,8 @@ function AdminPortal({ db, setDb }) {
                 ['Vé đang hiệu lực', stats.activeTickets, 'text-[#0B4F9F]'],
                 ['Khách hàng', stats.customers, 'text-slate-900'],
                 ['Đơn đã thanh toán', stats.paid, 'text-emerald-700'],
-                ['Yêu cầu hỗ trợ', stats.support, 'text-slate-900']
+                ['Yêu cầu hỗ trợ', stats.support, 'text-slate-900'],
+                ['Tổng tiền đã hoàn', fmtMoney(stats.refunded), 'text-rose-600']
               ].map(([l, v, c]) => (
                 <div key={l} className={`${card} p-4`}>
                   <div className="text-[11px] font-semibold text-slate-500">{l}</div>
@@ -1380,12 +1453,28 @@ function AdminPortal({ db, setDb }) {
           </div>
         )}
 
+        {tab === 'dashboard' && (
+          <div className="flex justify-end">
+            <button
+              onClick={() => {
+                if (window.confirm('Khôi phục TOÀN BỘ dữ liệu về trạng thái mẫu ban đầu? Đơn hàng, vé, khách đăng ký mới sẽ mất.')) {
+                  setDb(INITIAL_DB);
+                  notify('ok', 'Đã khôi phục dữ liệu mẫu.');
+                }
+              }}
+              className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-emerald-300 flex items-center gap-2"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> Khôi phục dữ liệu mẫu
+            </button>
+          </div>
+        )}
+
         {/* ĐƠN HÀNG */}
         {tab === 'orders' && (
           <div className={`${card} p-5 space-y-4`}>
             <div className="flex flex-wrap gap-2 items-center">
               <input value={orderQuery} onChange={(e) => setOrderQuery(e.target.value)} placeholder="Tìm mã đơn / tên khách" className={`${inputCls} max-w-xs`} />
-              {['ALL', 'PAID', 'PENDING', 'CANCELLED'].map((s) => (
+              {['ALL', 'PAID', 'PENDING', 'CANCELLED', 'REFUNDED'].map((s) => (
                 <button key={s} onClick={() => setOrderFilter(s)} className={`px-3 py-1.5 rounded-lg text-xs font-bold ${orderFilter === s ? 'bg-[#0B4F9F] text-white' : 'bg-slate-100'}`}>
                   {s === 'ALL' ? 'Tất cả' : s}
                 </button>
@@ -1432,7 +1521,7 @@ function AdminPortal({ db, setDb }) {
                     <td>{t.passengerName}</td>
                     <td>{stationOf(t.originStationId)?.name} → {stationOf(t.destinationStationId)?.name}</td>
                     <td>{fmtTime(t.validUntil)}</td>
-                    <td><AdminBadge tone={statusTone(t.status)}>{t.status}</AdminBadge></td>
+                    <td><AdminBadge tone={statusTone(t.status)}>{t.status}</AdminBadge>{t.scannedAt && <span className="ml-1"><AdminBadge tone="blue">Đã quét</AdminBadge></span>}</td>
                     <td className="space-x-2">
                       {t.status === 'ACTIVE' && <button onClick={() => setTicketStatus(t, 'CANCELLED')} className="text-rose-600 font-bold">Vô hiệu</button>}
                       {t.status === 'CANCELLED' && <button onClick={() => setTicketStatus(t, 'ACTIVE')} className="text-emerald-700 font-bold">Kích hoạt lại</button>}
@@ -1454,7 +1543,7 @@ function AdminPortal({ db, setDb }) {
                 <Plus className="w-4 h-4" /> Thêm nhà ga
               </button>
             </div>
-            <table className="w-full text-xs">
+            <div className="overflow-x-auto"><table className="w-full text-xs">
               <thead><tr className="text-left text-slate-500 border-b"><th className="py-2">Mã</th><th>Tên ga</th><th>Quận</th><th>Trạng thái</th><th /></tr></thead>
               <tbody>
                 {db.stations
@@ -1470,7 +1559,7 @@ function AdminPortal({ db, setDb }) {
                     </tr>
                   ))}
               </tbody>
-            </table>
+            </table></div>
           </div>
         )}
 
@@ -1483,8 +1572,8 @@ function AdminPortal({ db, setDb }) {
                 <div key={l.id} className="border border-slate-200 rounded-xl p-3 space-y-2">
                   <div className="font-bold text-sm">{l.shortName}</div>
                   <div className="grid grid-cols-3 gap-2 text-xs">
-                    <label>Giá cơ bản<input type="number" className={inputCls} value={l.baseFare} onChange={(e) => updateLine(l.id, { baseFare: Number(e.target.value) })} /></label>
-                    <label>Giá/ga<input type="number" className={inputCls} value={l.farePerStation} onChange={(e) => updateLine(l.id, { farePerStation: Number(e.target.value) })} /></label>
+                    <label>Giá cơ bản<NumInput min={1000} className={inputCls} value={l.baseFare} onCommit={(n) => updateLine(l.id, { baseFare: n })} onInvalid={(m) => notify('error', m)} /></label>
+                    <label>Giá/ga<NumInput min={0} className={inputCls} value={l.farePerStation} onCommit={(n) => updateLine(l.id, { farePerStation: n })} onInvalid={(m) => notify('error', m)} /></label>
                     <label>Trạng thái
                       <select className={inputCls} value={l.status} onChange={(e) => updateLine(l.id, { status: e.target.value })}>
                         <option value="ACTIVE">Hoạt động</option><option value="MAINTENANCE">Bảo trì</option>
@@ -1500,7 +1589,7 @@ function AdminPortal({ db, setDb }) {
                 <div key={t.id} className="border border-slate-200 rounded-xl p-3 space-y-2">
                   <div className="font-bold text-sm">{t.name}</div>
                   <div className="grid grid-cols-2 gap-2 text-xs">
-                    <label>Giá (đ)<input type="number" className={inputCls} value={t.basePrice} onChange={(e) => updateType(t.id, { basePrice: Number(e.target.value) })} /></label>
+                    <label>Giá (đ)<NumInput min={1000} className={inputCls} value={t.basePrice} onCommit={(n) => updateType(t.id, { basePrice: n })} onInvalid={(m) => notify('error', m)} /></label>
                     <label className="flex items-end gap-2 pb-1.5">
                       <input type="checkbox" checked={t.active !== false} onChange={(e) => updateType(t.id, { active: e.target.checked })} /> Đang bán
                     </label>
@@ -1522,7 +1611,7 @@ function AdminPortal({ db, setDb }) {
                 <Plus className="w-4 h-4" /> Thêm mã
               </button>
             </div>
-            <table className="w-full text-xs">
+            <div className="overflow-x-auto"><table className="w-full text-xs">
               <thead><tr className="text-left text-slate-500 border-b"><th className="py-2">Mã</th><th>Tiêu đề</th><th>Giảm</th><th>Đơn tối thiểu</th><th>Trạng thái</th><th /></tr></thead>
               <tbody>
                 {db.promotions.map((p) => (
@@ -1539,7 +1628,7 @@ function AdminPortal({ db, setDb }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           </div>
         )}
 
@@ -1547,6 +1636,7 @@ function AdminPortal({ db, setDb }) {
         {tab === 'customers' && (
           <div className={`${card} p-5 space-y-4`}>
             <input value={customerQuery} onChange={(e) => setCustomerQuery(e.target.value)} placeholder="Tìm tên / email / SĐT" className={`${inputCls} max-w-xs`} />
+            <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead><tr className="text-left text-slate-500 border-b"><th className="py-2">Họ tên</th><th>Email</th><th>SĐT</th><th>Trường</th><th>Đơn</th><th>Trạng thái</th><th /></tr></thead>
               <tbody>
@@ -1565,6 +1655,7 @@ function AdminPortal({ db, setDb }) {
                   ))}
               </tbody>
             </table>
+            </div>
           </div>
         )}
 
@@ -1602,7 +1693,7 @@ function AdminPortal({ db, setDb }) {
               <div>Thanh toán: {pay ? `${pay.providerName} — ${pay.status}` : 'Chưa có'}</div>
               <div>Trạng thái: <AdminBadge tone={statusTone(o.status)}>{o.status}</AdminBadge></div>
               <div className="flex gap-2 pt-3">
-                {o.status !== 'CANCELLED' && (
+                {o.status !== 'CANCELLED' && o.status !== 'REFUNDED' && (
                   <button onClick={() => cancelOrder(o, o.status === 'PAID')} className="px-3 py-2 rounded-lg bg-rose-600 text-white text-xs font-bold">
                     {o.status === 'PAID' ? 'Hoàn tiền & hủy' : 'Hủy đơn'}
                   </button>
@@ -1677,7 +1768,35 @@ export default function App({ mode } = {}) {
     }
   }, [db]);
 
-  const [routeState, setRouteState] = useState({ page: 'home', params: {} });
+  const pageFromHash = () => {
+    if (typeof window === 'undefined') return 'home';
+    const h = window.location.hash.replace(/^#\/?/, '').split('?')[0];
+    return h || 'home';
+  };
+  const [routeState, setRouteState] = useState(() => ({ page: pageFromHash(), params: {} }));
+
+  // Nút Back/Forward của trình duyệt: đọc lại trang từ địa chỉ (#/trang)
+  useEffect(() => {
+    const onPop = () => setRouteState({ page: pageFromHash(), params: {} });
+    window.addEventListener('popstate', onPop);
+    window.addEventListener('hashchange', onPop);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      window.removeEventListener('hashchange', onPop);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const pushRoute = (page, replace = false) => {
+    const target = `#/${page === 'home' ? '' : page}`;
+    if (window.location.hash === target || (page === 'home' && !window.location.hash)) return;
+    try {
+      if (replace) window.history.replaceState(null, '', target || '#/');
+      else window.history.pushState(null, '', target || '#/');
+    } catch (e) {
+      // Bỏ qua lỗi history
+    }
+  };
   const [currentUserId, setCurrentUserId] = useState(() => {
     const savedId = localStorage.getItem('METRO_QC_CUSTOMER_USER_ID');
     return savedId ? Number(savedId) : null;
@@ -1693,6 +1812,27 @@ export default function App({ mode } = {}) {
     [db.users, currentUserId]
   );
 
+  useEffect(() => {
+    const protectedPages = ['booking', 'payment', 'tickets', 'history', 'profile'];
+    if (protectedPages.includes(routeState.page) && !currentUser) {
+      setRouteState({ page: 'login', params: { redirectTo: routeState.page, redirectParams: {} } });
+      pushRoute('login', true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routeState.page, currentUser]);
+
+  // Tài khoản bị admin khóa: tự đăng xuất ngay cả khi đang đăng nhập sẵn
+  useEffect(() => {
+    if (currentUser && currentUser.active === false) {
+      setCurrentUserId(null);
+      localStorage.removeItem('METRO_QC_CUSTOMER_USER_ID');
+      setRouteState({ page: 'login', params: {} });
+      pushRoute('login', true);
+      showToast('error', 'Tài khoản của bạn đã bị khóa. Vui lòng liên hệ hotline 1900 6886.');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser]);
+
   const showToast = (type, message) => {
     const id = Date.now() + Math.random();
     setToasts((prev) => [...prev, { id, type, message }]);
@@ -1706,6 +1846,7 @@ export default function App({ mode } = {}) {
     if (protectedPages.includes(page) && !currentUser) {
       showToast('warning', 'Vui lòng đăng nhập tài khoản hành khách để tiếp tục.');
       setRouteState({ page: 'login', params: { redirectTo: page, redirectParams: params } });
+      pushRoute('login');
       setMobileMenuOpen(false);
       setUserDropdownOpen(false);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1717,6 +1858,7 @@ export default function App({ mode } = {}) {
     setUserDropdownOpen(false);
     setTimeout(() => {
       setRouteState({ page, params });
+      pushRoute(page);
       setPageLoading(false);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }, 200);
@@ -1744,21 +1886,6 @@ export default function App({ mode } = {}) {
         localStorage.removeItem('METRO_QC_CUSTOMER_USER_ID');
         showToast('info', 'Bạn đã đăng xuất an toàn khỏi hệ thống.');
         navigate('home');
-      }
-    });
-  };
-
-  const handleResetDemo = () => {
-    setConfirmModal({
-      title: 'Khôi phục dữ liệu mẫu mặc định',
-      message:
-        'Thao tác này sẽ đưa toàn bộ dữ liệu (đơn hàng, vé QR, thanh toán, lịch sử chat) về trạng thái khởi tạo ban đầu. Bạn muốn tiếp tục?',
-      confirmText: 'Khôi phục ngay',
-      variant: 'danger',
-      onConfirm: () => {
-        setDb(INITIAL_DB);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_DB));
-        showToast('success', 'Đã khôi phục toàn bộ dữ liệu mẫu Metro Quý Công!');
       }
     });
   };
@@ -2439,7 +2566,7 @@ export default function App({ mode } = {}) {
                 <h3 className="text-xl font-bold text-slate-900">{tt.name}</h3>
                 <div className="mt-3 flex items-baseline gap-1">
                   <span className="text-3xl font-extrabold text-[#0B4F9F]">
-                    {tt.code === 'SINGLE' ? '8.000đ' : formatCurrency(tt.basePrice)}
+                    {tt.code === 'SINGLE' ? 'Từ 10.000đ' : formatCurrency(tt.basePrice)}
                   </span>
                   <span className="text-xs text-slate-500">
                     /{tt.code === 'SINGLE' ? 'từ/lượt' : tt.validityHours === 24 ? '24 giờ' : '30 ngày'}
@@ -2462,7 +2589,7 @@ export default function App({ mode } = {}) {
           <h3 className="font-bold text-slate-900">Quy định tính giá vé lượt & Miễn giảm</h3>
           <ul className="text-sm text-slate-600 space-y-2 list-disc pl-5">
             <li>
-              <strong>Vé lượt tiêu chuẩn:</strong> Giá mở cửa 8.000đ cho chặng đầu tiên, cộng thêm 1.500đ mỗi ga tiếp theo và tối đa không quá 22.000đ/lượt trên toàn mạng lưới.
+              <strong>Vé lượt tiêu chuẩn:</strong> Giá = 8.000đ + 2.000đ × số ga di chuyển (ví dụ Ga 01 → Ga 02 = 10.000đ).
             </li>
             <li>
               <strong>Trẻ em dưới 6 tuổi, người cao tuổi trên 60 tuổi và người khuyết tật:</strong> Được miễn phí vé khi xuất trình giấy tờ hợp lệ tại quầy hỗ trợ nhà ga.
@@ -2493,6 +2620,14 @@ export default function App({ mode } = {}) {
 
     const handleSubmit = (e) => {
       e.preventDefault();
+      if (!form.fullName.trim()) {
+        showToast('error', 'Vui lòng nhập họ và tên.');
+        return;
+      }
+      if (!PHONE_REGEX.test(form.phone.trim())) {
+        showToast('error', 'Số điện thoại phải gồm 10 chữ số và bắt đầu bằng số 0.');
+        return;
+      }
       if (form.password.length < 6) {
         showToast('error', 'Mật khẩu phải có ít nhất 6 ký tự.');
         return;
@@ -2865,7 +3000,7 @@ export default function App({ mode } = {}) {
 
     const unitPrice = useMemo(() => {
       if (selectedTicketType.code === 'SINGLE') {
-        return routeInfo ? routeInfo.singleFare : 8000;
+        return routeInfo ? routeInfo.singleFare : 10000;
       }
       return selectedTicketType.basePrice;
     }, [selectedTicketType, routeInfo]);
@@ -3058,7 +3193,7 @@ export default function App({ mode } = {}) {
                         )}
                       </div>
                       <div className="text-sm font-extrabold text-[#0B4F9F] mt-1">
-                        {tt.code === 'SINGLE' ? 'Từ 8.000đ / lượt' : formatCurrency(tt.basePrice)}
+                        {tt.code === 'SINGLE' ? 'Từ 10.000đ / lượt' : formatCurrency(tt.basePrice)}
                       </div>
                       <p className="text-xs text-slate-500 mt-1 line-clamp-2">{tt.description}</p>
                     </button>
@@ -3135,10 +3270,10 @@ export default function App({ mode } = {}) {
                   <input
                     type="number"
                     min={1}
-                    max={10}
+                    max={20}
                     value={quantity}
                     onChange={(e) =>
-                      setQuantity(Math.min(10, Math.max(1, Number(e.target.value) || 1)))
+                      setQuantity(Math.min(20, Math.max(1, Math.floor(Number(e.target.value)) || 1)))
                     }
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold"
                   />
@@ -3602,6 +3737,46 @@ export default function App({ mode } = {}) {
   function TicketsPage() {
     const [zoomTicket, setZoomTicket] = useState(null);
     const [gateChecked, setGateChecked] = useState(false);
+    const [now, setNow] = useState(Date.now());
+    useEffect(() => {
+      const id = setInterval(() => setNow(Date.now()), 15000);
+      return () => clearInterval(id);
+    }, []);
+
+    const handleRefund = (tk) => {
+      const info = getRefundInfo(tk, db, Date.now());
+      if (!info.eligible) {
+        showToast('error', info.reason);
+        return;
+      }
+      setConfirmModal({
+        title: 'Xác nhận hoàn tiền vé',
+        message: `Hoàn tiền 100% cho vé ${tk.ticketCode} (${formatCurrency(info.amount)}). Sau khi hoàn, vé sẽ bị vô hiệu hóa và không thể dùng lại. Bạn chắc chắn?`,
+        confirmText: 'Hoàn tiền',
+        variant: 'danger',
+        onConfirm: () => {
+          setDb((prev) => {
+            const refundedAt = new Date().toISOString();
+            const tickets = prev.tickets.map((t) => (t.id === tk.id ? { ...t, status: 'REFUNDED', refundedAt } : t));
+            const siblings = tickets.filter((t) => t.orderId === tk.orderId);
+            const allRefunded = siblings.every((t) => t.status === 'REFUNDED');
+            return {
+              ...prev,
+              tickets,
+              orders: prev.orders.map((o) =>
+                o.id === tk.orderId
+                  ? { ...o, refundedAmount: (o.refundedAmount || 0) + info.amount, status: allRefunded ? 'REFUNDED' : o.status }
+                  : o
+              ),
+              payments: allRefunded
+                ? prev.payments.map((x) => (x.orderId === tk.orderId && x.status === 'SUCCESS' ? { ...x, status: 'REFUNDED' } : x))
+                : prev.payments
+            };
+          });
+          showToast('success', `Đã hoàn ${formatCurrency(info.amount)} cho vé ${tk.ticketCode}.`);
+        }
+      });
+    };
 
     const userTickets = useMemo(
       () => db.tickets.filter((t) => t.userId === currentUser?.id),
@@ -3671,6 +3846,8 @@ export default function App({ mode } = {}) {
                         ? 'SẴN SÀNG SỬ DỤNG'
                         : tk.status === 'PENDING_PAYMENT'
                         ? 'CHỜ THANH TOÁN'
+                        : tk.status === 'REFUNDED'
+                        ? 'ĐÃ HOÀN TIỀN'
                         : 'ĐÃ HỦY'}
                     </span>
                   </div>
@@ -3729,6 +3906,11 @@ export default function App({ mode } = {}) {
                       <div className="text-[11px] text-slate-500 mt-1">
                         Hiệu lực đến: {formatDateTime(tk.validUntil)}
                       </div>
+                      {tk.scannedAt && (
+                        <div className="text-[11px] font-bold text-emerald-700 mt-1">
+                          Đã quét qua cổng lúc {formatDateTime(tk.scannedAt)}
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -3751,9 +3933,36 @@ export default function App({ mode } = {}) {
                       >
                         Thanh toán ngay để kích hoạt
                       </button>
+                    ) : tk.status === 'REFUNDED' ? (
+                      <div className="text-center text-xs text-slate-500 py-1">
+                        Đã hoàn {formatCurrency(getRefundInfo(tk, db, now).amount)} lúc {formatDateTime(tk.refundedAt)}
+                      </div>
                     ) : (
                       <div className="text-center text-xs text-slate-400 py-1">Vé đã bị hủy</div>
                     )}
+                    {tk.status === 'ACTIVE' && (() => {
+                      const r = getRefundInfo(tk, db, now);
+                      return (
+                        <div className="mt-2 space-y-1">
+                          <button
+                            onClick={() => handleRefund(tk)}
+                            disabled={!r.eligible}
+                            className={`w-full py-2 rounded-xl text-xs font-bold transition ${
+                              r.eligible
+                                ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200'
+                                : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                            }`}
+                          >
+                            Hoàn tiền vé ({formatCurrency(r.amount)})
+                          </button>
+                          <div className="text-[11px] text-center text-slate-500">
+                            {r.eligible
+                              ? `Còn ${formatRemaining(r.deadline - now)} để hoàn tiền (hạn ${r.windowLabel})`
+                              : r.reason}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
               );
@@ -3815,8 +4024,16 @@ export default function App({ mode } = {}) {
               ) : (
                 <button
                   onClick={() => {
+                    const tkId = zoomTicket.tk.id;
                     setGateChecked(true);
-                    showToast('success', 'Quét mã QR tại cổng soát vé thành công!');
+                    setDb((prev) => ({
+                      ...prev,
+                      tickets: prev.tickets.map((t) =>
+                        t.id === tkId && !t.scannedAt ? { ...t, scannedAt: new Date().toISOString() } : t
+                      )
+                    }));
+                    setZoomTicket(null);
+                    showToast('success', 'Quét mã QR tại cổng thành công! Vé này không còn được hoàn tiền.');
                   }}
                   className="w-full py-3 rounded-xl bg-[#059669] hover:bg-emerald-700 text-white font-bold text-xs transition"
                 >
@@ -3857,7 +4074,8 @@ export default function App({ mode } = {}) {
               { id: 'ALL', label: 'Tất cả' },
               { id: 'PAID', label: 'Thành công' },
               { id: 'PENDING', label: 'Chờ thanh toán' },
-              { id: 'CANCELLED', label: 'Đã hủy' }
+              { id: 'CANCELLED', label: 'Đã hủy' },
+              { id: 'REFUNDED', label: 'Đã hoàn tiền' }
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -3900,7 +4118,7 @@ export default function App({ mode } = {}) {
                         className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
                           ord.status === 'PAID'
                             ? 'bg-emerald-100 text-[#059669]'
-                            : ord.status === 'CANCELLED'
+                            : ord.status === 'CANCELLED' || ord.status === 'REFUNDED'
                             ? 'bg-rose-100 text-rose-700'
                             : 'bg-amber-100 text-amber-800'
                         }`}
@@ -3909,6 +4127,8 @@ export default function App({ mode } = {}) {
                           ? 'Đã thanh toán'
                           : ord.status === 'CANCELLED'
                           ? 'Đã hủy'
+                          : ord.status === 'REFUNDED'
+                          ? 'Đã hoàn tiền'
                           : 'Chờ thanh toán'}
                       </span>
                       <span className="text-xs text-slate-400">{formatDateTime(ord.createdAt)}</span>
@@ -3921,6 +4141,9 @@ export default function App({ mode } = {}) {
                         ? `Mã GD: ${pay.transactionCode} • ${pay.providerName}`
                         : 'Chưa hoàn tất giao dịch thanh toán'}
                     </div>
+                    {ord.refundedAmount > 0 && (
+                      <div className="text-xs font-bold text-rose-600">Đã hoàn: {formatCurrency(ord.refundedAmount)}</div>
+                    )}
                   </div>
 
                   <div className="flex items-center justify-between md:justify-end gap-4 pt-3 md:pt-0 border-t md:border-none border-slate-100">
@@ -3931,7 +4154,7 @@ export default function App({ mode } = {}) {
                       </div>
                     </div>
 
-                    {ord.status === 'PAID' ? (
+                    {ord.status === 'PAID' || ord.status === 'REFUNDED' ? (
                       <button
                         onClick={() => navigate('tickets')}
                         className="px-4 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#059669] font-bold text-xs transition"
@@ -3981,6 +4204,14 @@ export default function App({ mode } = {}) {
 
     const handleSaveProfile = (e) => {
       e.preventDefault();
+      if (!fullName.trim()) {
+        showToast('error', 'Họ và tên không được để trống.');
+        return;
+      }
+      if (!PHONE_REGEX.test(phone.trim())) {
+        showToast('error', 'Số điện thoại phải gồm 10 chữ số và bắt đầu bằng số 0.');
+        return;
+      }
       const phoneDup = db.users.some(
         (u) => u.id !== currentUser.id && u.phone === phone.trim()
       );
@@ -4749,27 +4980,9 @@ export default function App({ mode } = {}) {
                     Trung tâm hỗ trợ & FAQ
                   </button>
                 </li>
-                <li>
-                  <button onClick={() => navigate('not-found-404')} className="hover:text-white">
-                    Kiểm thử trang 404
-                  </button>
-                </li>
               </ul>
             </div>
 
-            <div className="space-y-3">
-              <h4 className="text-white font-bold">Điều khiển dữ liệu Demo</h4>
-              <p className="text-xs text-slate-400">
-                Dữ liệu được lưu bền vững trên trình duyệt của bạn. Bạn có thể đặt lại về trạng thái mẫu bất cứ lúc nào.
-              </p>
-              <button
-                onClick={handleResetDemo}
-                className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-emerald-400 border border-slate-700 flex items-center gap-2 transition"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                Khôi phục dữ liệu mẫu
-              </button>
-            </div>
           </div>
 
           <div className="mt-8 pt-6 border-t border-slate-800 text-xs text-slate-500 flex flex-wrap justify-between gap-2">
