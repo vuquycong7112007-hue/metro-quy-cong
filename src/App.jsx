@@ -884,11 +884,16 @@ function SyncStatusPill({ cloud }) {
   const Icon = m.icon;
   return (
     <div
-      className={`fixed bottom-5 left-5 z-40 px-3 py-1.5 rounded-full border text-[11px] font-semibold shadow-sm flex items-center gap-1.5 ${m.cls}`}
+      className={`fixed bottom-5 left-5 z-40 px-3 py-1.5 rounded-2xl border text-[11px] font-semibold shadow-sm flex items-center gap-1.5 ${m.cls}`}
       title={cloud.error || ''}
     >
-      <Icon className={`w-3.5 h-3.5 ${cloud.status === 'loading' ? 'animate-spin' : ''}`} />
-      {m.text}
+      <Icon className={`w-3.5 h-3.5 shrink-0 ${cloud.status === 'loading' ? 'animate-spin' : ''}`} />
+      <span>
+        {m.text}
+        {cloud.status === 'offline' && cloud.error && (
+          <span className="block font-normal opacity-80 max-w-[260px] truncate">Lỗi: {cloud.error}</span>
+        )}
+      </span>
     </div>
   );
 }
@@ -2494,7 +2499,7 @@ export default function App({ mode } = {}) {
 
   useEffect(() => {
     // Đợi tải xong dữ liệu từ máy chủ rồi mới kết luận "chưa đăng nhập" (tránh bị đẩy ra trang đăng nhập oan)
-    if (cloudLoading && currentUserId) return;
+    if (isAdminSite || (cloudLoading && currentUserId)) return;
     const protectedPages = ['booking', 'payment', 'tickets', 'history', 'profile'];
     if (protectedPages.includes(routeState.page) && !currentUser) {
       setRouteState({ page: 'login', params: { redirectTo: routeState.page, redirectParams: {} } });
@@ -2505,6 +2510,8 @@ export default function App({ mode } = {}) {
 
   // Phiên đăng nhập trỏ tới tài khoản không còn tồn tại (vd. admin khôi phục dữ liệu mẫu) thì bỏ phiên
   useEffect(() => {
+    // Trang admin không được đụng tới phiên đăng nhập của khách (cùng trình duyệt dùng chung bộ nhớ)
+    if (isAdminSite) return;
     if (!cloudLoading && currentUserId && !currentUser) {
       setCurrentUserId(null);
       localStorage.removeItem('METRO_QC_CUSTOMER_USER_ID');
@@ -2513,6 +2520,7 @@ export default function App({ mode } = {}) {
 
   // Tài khoản bị admin khóa: tự đăng xuất ngay cả khi đang đăng nhập sẵn
   useEffect(() => {
+    if (isAdminSite) return;
     if (currentUser && currentUser.active === false) {
       setCurrentUserId(null);
       localStorage.removeItem('METRO_QC_CUSTOMER_USER_ID');
