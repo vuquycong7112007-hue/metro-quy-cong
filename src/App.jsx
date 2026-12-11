@@ -7,7 +7,8 @@ import {
   Smartphone, Landmark, Wallet, Compass, Building2, PhoneCall, Mail,
   RefreshCw, Zap, Award, Filter, Eye, Lock, AlertCircle, RotateCcw, Navigation,
   GraduationCap, Upload, Image as ImageIcon, Trash2, IdCard,
-  LayoutDashboard, Users, Plus, Save, Banknote, Receipt
+  LayoutDashboard, Users, Plus, Save, Banknote, Receipt,
+  ZoomIn, ZoomOut, RotateCw, Download
 } from 'lucide-react';
 
 const STORAGE_KEY = 'METRO_QUY_CONG_CUSTOMER_MVP_V3';
@@ -99,6 +100,61 @@ const formatRemaining = (ms) => {
 };
 
 const DEMO_STUDENT_CARD_SVG = buildDemoStudentCardSvg();
+
+// ----- Xác thực thẻ HSSV: admin xem ảnh thẻ rồi Duyệt / Từ chối -----
+const STUDENT_STATUS_LABEL = {
+  NONE: 'Chưa đăng ký',
+  PENDING: 'Chờ duyệt',
+  APPROVED: 'Đã duyệt',
+  REJECTED: 'Bị từ chối'
+};
+
+// Dữ liệu cũ chưa có trường trạng thái: có ảnh thẻ / MSSV thì coi như đang chờ duyệt
+function getStudentStatus(u) {
+  if (!u) return 'NONE';
+  if (u.studentVerifyStatus) return u.studentVerifyStatus;
+  return u.studentCardImage || u.studentCode ? 'PENDING' : 'NONE';
+}
+
+// Gộp thông tin HSSV mới vào tài khoản. Đổi trường / MSSV / ảnh thẻ thì phải chờ admin duyệt lại.
+// info = { schoolName, studentCode, studentCardImage } hoặc null (không còn là HSSV)
+function studentProfilePatch(u, info) {
+  if (!info) {
+    return {
+      isStudent: false,
+      schoolName: '',
+      studentCode: '',
+      studentCardImage: '',
+      studentVerifyStatus: 'NONE',
+      studentSubmittedAt: null,
+      studentReviewedAt: null,
+      studentRejectReason: ''
+    };
+  }
+  const changed =
+    (u?.schoolName || '') !== info.schoolName ||
+    (u?.studentCode || '') !== info.studentCode ||
+    (u?.studentCardImage || '') !== info.studentCardImage;
+  const keep = !changed && getStudentStatus(u) !== 'NONE';
+  return {
+    isStudent: true,
+    ...info,
+    studentVerifyStatus: keep ? getStudentStatus(u) : 'PENDING',
+    studentSubmittedAt: keep ? u.studentSubmittedAt || null : new Date().toISOString(),
+    studentReviewedAt: keep ? u.studentReviewedAt || null : null,
+    studentRejectReason: keep ? u.studentRejectReason || '' : ''
+  };
+}
+
+// Ảnh thẻ mẫu do nút "Dùng ảnh thẻ demo mẫu" tạo ra – không phải ảnh chụp thật
+const isDemoStudentCard = (img) => {
+  if (!img || !String(img).startsWith('data:image/svg+xml')) return false;
+  try {
+    return decodeURIComponent(img).includes('(DEMO)');
+  } catch (e) {
+    return false;
+  }
+};
 
 const formatCurrency = (n) => `${Number(n || 0).toLocaleString('vi-VN')}đ`;
 
@@ -210,6 +266,7 @@ const INITIAL_DB = {
       schoolName: '',
       studentCode: '',
       studentCardImage: '',
+      studentVerifyStatus: 'NONE',
       active: true,
       createdAt: '2026-01-15T08:00:00'
     },
@@ -226,6 +283,9 @@ const INITIAL_DB = {
         'SV20268899',
         'Đại học Thăng Long'
       ),
+      isStudent: true,
+      studentVerifyStatus: 'PENDING',
+      studentSubmittedAt: '2026-02-10T09:30:00',
       active: true,
       createdAt: '2026-02-10T09:30:00'
     }
@@ -661,6 +721,42 @@ function StudentVerificationFields({
           </button>
         )}
       </div>
+    </div>
+  );
+}
+
+// Thông báo trạng thái duyệt thẻ HSSV cho khách (trang Mua vé & Tài khoản)
+function StudentStatusNotice({ user }) {
+  const st = getStudentStatus(user);
+  if (st === 'NONE') return null;
+  if (st === 'APPROVED') {
+    return (
+      <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-start gap-2">
+        <CheckCircle2 className="w-4 h-4 shrink-0 mt-px" />
+        <span>
+          Thẻ HSSV của bạn <b>đã được duyệt</b>
+          {user.studentReviewedAt ? ` lúc ${formatDateTime(user.studentReviewedAt)}` : ''}. Nếu đổi trường, MSSV hoặc ảnh thẻ, thẻ sẽ được duyệt lại.
+        </span>
+      </div>
+    );
+  }
+  if (st === 'REJECTED') {
+    return (
+      <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2">
+        <XCircle className="w-4 h-4 shrink-0 mt-px" />
+        <span>
+          Thẻ HSSV của bạn <b>bị từ chối</b>
+          {user.studentRejectReason ? `: ${user.studentRejectReason}` : '.'} Hãy tải ảnh thẻ khác (hoặc sửa thông tin) để gửi duyệt lại.
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2">
+      <Clock className="w-4 h-4 shrink-0 mt-px" />
+      <span>
+        Thẻ HSSV của bạn <b>đang chờ nhân viên duyệt</b>. Bạn vẫn mua được vé HSSV; nếu thẻ không hợp lệ, vé HSSV có thể bị vô hiệu.
+      </span>
     </div>
   );
 }
@@ -1114,6 +1210,249 @@ function AdminBadge({ tone = 'slate', children }) {
   return <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${map[tone]}`}>{children}</span>;
 }
 
+const STUDENT_TONE = { NONE: 'slate', PENDING: 'amber', APPROVED: 'green', REJECTED: 'red' };
+
+const STUDENT_REJECT_PRESETS = [
+  'Ảnh mờ / bị che, không đọc được thông tin trên thẻ',
+  'Họ tên trên thẻ không khớp với tài khoản',
+  'Mã số sinh viên trên thẻ không khớp với mã đã khai',
+  'Tên trường trên thẻ không khớp với trường đã chọn',
+  'Thẻ đã hết hạn / không còn là HSSV',
+  'Không phải ảnh chụp thẻ HSSV thật (ảnh mẫu hoặc ảnh khác)'
+];
+
+// Cảnh báo tự động giúp admin soi kỹ hơn (không tự từ chối)
+function getStudentCardWarnings(u, users) {
+  const out = [];
+  if (!u.studentCardImage) out.push('Chưa có ảnh thẻ.');
+  if (isDemoStudentCard(u.studentCardImage)) out.push('Đây là ảnh thẻ MẪU (demo), không phải ảnh chụp thẻ thật.');
+  const sameCode = users.filter(
+    (x) => x.id !== u.id && x.studentCode && x.studentCode === u.studentCode
+  );
+  if (sameCode.length) {
+    out.push(`MSSV ${u.studentCode} trùng với tài khoản: ${sameCode.map((x) => x.fullName).join(', ')}.`);
+  }
+  const sameImg = users.filter(
+    (x) => x.id !== u.id && x.studentCardImage && x.studentCardImage === u.studentCardImage
+  );
+  if (sameImg.length && !isDemoStudentCard(u.studentCardImage)) {
+    out.push(`Ảnh thẻ giống hệt ảnh của: ${sameImg.map((x) => x.fullName).join(', ')}.`);
+  }
+  return out;
+}
+
+// Hộp kiểm tra ảnh thẻ HSSV: phóng to / xoay ảnh, đối chiếu thông tin, Duyệt hoặc Từ chối
+function StudentCardReviewModal({ user, db, onClose, onDecide }) {
+  const [zoom, setZoom] = useState(1);
+  const [rotate, setRotate] = useState(0);
+  const [reason, setReason] = useState('');
+  const [cancelTickets, setCancelTickets] = useState(false);
+  const [checks, setChecks] = useState([false, false, false, false]);
+
+  useEffect(() => {
+    const onKey = (e) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const status = getStudentStatus(user);
+  const warnings = getStudentCardWarnings(user, db.users);
+  const studentTypeIds = db.ticket_types.filter((t) => t.requiresStudentId).map((t) => t.id);
+  const studentOrders = db.orders
+    .filter((o) => o.userId === user.id && studentTypeIds.includes(o.ticketTypeId))
+    .slice()
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  const activeStudentTickets = db.tickets.filter(
+    (t) => t.userId === user.id && t.status === 'ACTIVE' && studentTypeIds.includes(t.ticketTypeId)
+  );
+
+  const checklist = [
+    'Họ tên trên thẻ khớp với tên tài khoản',
+    'Tên trường trên thẻ khớp với trường đã chọn',
+    'MSSV trên thẻ khớp với mã đã khai',
+    'Ảnh rõ nét, là thẻ thật và còn hạn'
+  ];
+
+  const info = [
+    ['Họ tên tài khoản', user.fullName],
+    ['Email', user.email],
+    ['Số điện thoại', user.phone],
+    ['Trường đã khai', user.schoolName || '—'],
+    ['MSSV đã khai', user.studentCode || '—'],
+    ['Gửi duyệt lúc', fmtTime(user.studentSubmittedAt || user.createdAt)],
+    ['Xử lý lúc', fmtTime(user.studentReviewedAt)]
+  ];
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-3 overflow-y-auto" onClick={onClose}>
+      <div className="bg-white rounded-2xl w-full max-w-5xl shadow-2xl my-6" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between px-5 py-3 border-b border-slate-200">
+          <div className="flex items-center gap-2">
+            <GraduationCap className="w-5 h-5 text-[#059669]" />
+            <h3 className="font-extrabold text-slate-900">Kiểm tra thẻ HSSV – {user.fullName}</h3>
+            <AdminBadge tone={STUDENT_TONE[status]}>{STUDENT_STATUS_LABEL[status]}</AdminBadge>
+          </div>
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-100" title="Đóng (Esc)">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="grid lg:grid-cols-5 gap-5 p-5">
+          {/* Ảnh thẻ */}
+          <div className="lg:col-span-3 space-y-2">
+            <div className="h-[360px] sm:h-[420px] rounded-xl bg-slate-900 overflow-auto flex items-center justify-center">
+              {user.studentCardImage ? (
+                <img
+                  src={user.studentCardImage}
+                  alt={`Thẻ HSSV của ${user.fullName}`}
+                  className="max-w-full max-h-full object-contain transition-transform duration-200"
+                  style={{ transform: `scale(${zoom}) rotate(${rotate}deg)`, transformOrigin: 'center' }}
+                />
+              ) : (
+                <div className="text-slate-400 text-sm flex flex-col items-center gap-2">
+                  <ImageIcon className="w-10 h-10" /> Khách chưa tải ảnh thẻ
+                </div>
+              )}
+            </div>
+            {user.studentCardImage && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <button onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.25).toFixed(2)))} className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold flex items-center gap-1">
+                  <ZoomOut className="w-3.5 h-3.5" /> Thu nhỏ
+                </button>
+                <span className="font-mono font-bold w-12 text-center">{Math.round(zoom * 100)}%</span>
+                <button onClick={() => setZoom((z) => Math.min(4, +(z + 0.25).toFixed(2)))} className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold flex items-center gap-1">
+                  <ZoomIn className="w-3.5 h-3.5" /> Phóng to
+                </button>
+                <button onClick={() => setRotate((r) => (r + 90) % 360)} className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold flex items-center gap-1">
+                  <RotateCw className="w-3.5 h-3.5" /> Xoay
+                </button>
+                <button onClick={() => { setZoom(1); setRotate(0); }} className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold flex items-center gap-1">
+                  <RotateCcw className="w-3.5 h-3.5" /> Đặt lại
+                </button>
+                <a
+                  href={user.studentCardImage}
+                  download={`the-hssv-${user.studentCode || user.id}`}
+                  className="ml-auto px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#0B4F9F] font-bold flex items-center gap-1"
+                >
+                  <Download className="w-3.5 h-3.5" /> Tải ảnh
+                </a>
+              </div>
+            )}
+          </div>
+
+          {/* Thông tin đối chiếu + quyết định */}
+          <div className="lg:col-span-2 space-y-4 text-sm">
+            <div className="rounded-xl border border-slate-200 divide-y divide-slate-100">
+              {info.map(([k, v]) => (
+                <div key={k} className="flex justify-between gap-3 px-3 py-2 text-xs">
+                  <span className="text-slate-500">{k}</span>
+                  <span className={`font-bold text-right ${k === 'MSSV đã khai' ? 'font-mono' : ''}`}>{v}</span>
+                </div>
+              ))}
+            </div>
+
+            {warnings.length > 0 && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs space-y-1">
+                <div className="font-bold flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4" /> Cần chú ý
+                </div>
+                {warnings.map((w) => <div key={w}>• {w}</div>)}
+              </div>
+            )}
+
+            {status === 'REJECTED' && user.studentRejectReason && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+                <b>Lý do từ chối trước đó:</b> {user.studentRejectReason}
+              </div>
+            )}
+
+            <div>
+              <div className="text-xs font-bold text-slate-500 uppercase mb-1.5">Đối chiếu</div>
+              <div className="space-y-1">
+                {checklist.map((c, i) => (
+                  <label key={c} className="flex items-center gap-2 text-xs cursor-pointer">
+                    <input
+                      type="checkbox"
+                      className="accent-[#059669]"
+                      checked={checks[i]}
+                      onChange={(e) => setChecks((prev) => prev.map((v, j) => (j === i ? e.target.checked : v)))}
+                    />
+                    {c}
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <div className="text-xs">
+              <div className="font-bold text-slate-500 uppercase mb-1">Đơn vé HSSV ({studentOrders.length})</div>
+              {studentOrders.length === 0 ? (
+                <p className="text-slate-500">Chưa mua vé HSSV.</p>
+              ) : (
+                <div className="max-h-24 overflow-y-auto space-y-1">
+                  {studentOrders.map((o) => (
+                    <div key={o.id} className="flex justify-between">
+                      <span className="font-mono">{o.orderCode}</span>
+                      <AdminBadge tone={{ PAID: 'green', PENDING: 'amber' }[o.status] || 'red'}>{o.status}</AdminBadge>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="pt-3 border-t border-slate-200 space-y-2">
+              <div className="text-xs font-bold text-slate-500 uppercase">Lý do từ chối (bắt buộc khi từ chối)</div>
+              <div className="flex flex-wrap gap-1">
+                {STUDENT_REJECT_PRESETS.map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => setReason(p)}
+                    className={`text-[11px] px-2 py-1 rounded-lg border ${reason === p ? 'bg-rose-50 border-rose-300 text-rose-700' : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'}`}
+                  >
+                    {p}
+                  </button>
+                ))}
+              </div>
+              <textarea
+                rows={2}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="Hoặc tự nhập lý do để khách biết cần sửa gì..."
+                className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
+              />
+              {activeStudentTickets.length > 0 && (
+                <label className="flex items-start gap-2 text-xs text-rose-700 cursor-pointer">
+                  <input type="checkbox" className="mt-0.5 accent-rose-600" checked={cancelTickets} onChange={(e) => setCancelTickets(e.target.checked)} />
+                  Khi từ chối, vô hiệu luôn {activeStudentTickets.length} vé HSSV đang hiệu lực của khách này (không hoàn tiền)
+                </label>
+              )}
+              <div className="flex gap-2 pt-1">
+                <button
+                  onClick={() => onDecide('APPROVED')}
+                  disabled={!user.studentCardImage || status === 'APPROVED'}
+                  className="flex-1 py-2.5 rounded-xl bg-[#059669] hover:bg-emerald-700 disabled:opacity-40 text-white text-sm font-bold flex items-center justify-center gap-1.5"
+                >
+                  <CheckCircle2 className="w-4 h-4" /> Duyệt thẻ
+                </button>
+                <button
+                  onClick={() => onDecide('REJECTED', { reason: reason.trim(), cancelTickets })}
+                  disabled={!reason.trim()}
+                  className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-40 text-white text-sm font-bold flex items-center justify-center gap-1.5"
+                >
+                  <XCircle className="w-4 h-4" /> Từ chối
+                </button>
+              </div>
+              {!checks.every(Boolean) && (
+                <p className="text-[11px] text-slate-400">Gợi ý: tích đủ 4 mục đối chiếu trước khi duyệt.</p>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function AdminPortal({ db, setDb }) {
   const [session, setSession] = useState(() => localStorage.getItem(ADMIN_SESSION_KEY) === '1');
   const [email, setEmail] = useState('');
@@ -1127,6 +1466,9 @@ function AdminPortal({ db, setDb }) {
   const [stationQuery, setStationQuery] = useState('');
   const [stationForm, setStationForm] = useState(null);
   const [promoForm, setPromoForm] = useState(null);
+  const [studentFilter, setStudentFilter] = useState('PENDING');
+  const [studentQuery, setStudentQuery] = useState('');
+  const [reviewUserId, setReviewUserId] = useState(null);
 
   const notify = (type, message) => {
     setToast({ type, message });
@@ -1148,7 +1490,8 @@ function AdminPortal({ db, setDb }) {
       cancelled: db.orders.filter((o) => o.status === 'CANCELLED').length,
       activeTickets: db.tickets.filter((t) => t.status === 'ACTIVE').length,
       customers: db.users.length,
-      support: db.support_requests.length
+      support: db.support_requests.length,
+      studentPending: db.users.filter((u) => getStudentStatus(u) === 'PENDING').length
     };
   }, [db]);
 
@@ -1332,6 +1675,60 @@ function AdminPortal({ db, setDb }) {
   const deleteSupport = (id) =>
     setDb((prev) => ({ ...prev, support_requests: prev.support_requests.filter((x) => x.id !== id) }));
 
+  // ---------- Duyệt thẻ HSSV ----------
+  const studentList = db.users
+    .filter((u) => getStudentStatus(u) !== 'NONE')
+    .filter((u) => studentFilter === 'ALL' || getStudentStatus(u) === studentFilter)
+    .filter((u) => {
+      const q = studentQuery.trim().toLowerCase();
+      if (!q) return true;
+      return `${u.fullName} ${u.email} ${u.phone} ${u.schoolName} ${u.studentCode}`.toLowerCase().includes(q);
+    })
+    .slice()
+    .sort((a, b) => {
+      const pa = getStudentStatus(a) === 'PENDING' ? 0 : 1;
+      const pb = getStudentStatus(b) === 'PENDING' ? 0 : 1;
+      if (pa !== pb) return pa - pb;
+      return String(b.studentSubmittedAt || b.createdAt).localeCompare(String(a.studentSubmittedAt || a.createdAt));
+    });
+  const studentCount = (s) => db.users.filter((u) => (s === 'ALL' ? getStudentStatus(u) !== 'NONE' : getStudentStatus(u) === s)).length;
+
+  const reviewStudent = (u, decision, opts = {}) => {
+    const nowIso = new Date().toISOString();
+    const studentTypeIds = db.ticket_types.filter((t) => t.requiresStudentId).map((t) => t.id);
+    const cancelTickets = decision === 'REJECTED' && opts.cancelTickets;
+    setDb((prev) => ({
+      ...prev,
+      users: prev.users.map((x) =>
+        x.id === u.id
+          ? {
+              ...x,
+              studentVerifyStatus: decision,
+              studentReviewedAt: nowIso,
+              studentRejectReason: decision === 'REJECTED' ? opts.reason || '' : ''
+            }
+          : x
+      ),
+      tickets: cancelTickets
+        ? prev.tickets.map((t) =>
+            t.userId === u.id && t.status === 'ACTIVE' && studentTypeIds.includes(t.ticketTypeId)
+              ? { ...t, status: 'CANCELLED', cancelReason: 'Thẻ HSSV không được duyệt' }
+              : t
+          )
+        : prev.tickets
+    }));
+    notify(
+      'ok',
+      decision === 'APPROVED'
+        ? `Đã duyệt thẻ HSSV của ${u.fullName}.`
+        : `Đã từ chối thẻ HSSV của ${u.fullName}${cancelTickets ? ' và vô hiệu vé HSSV' : ''}.`
+    );
+    // Mở luôn thẻ chờ duyệt tiếp theo (nếu còn) để duyệt liên tục
+    const next = db.users.find((x) => x.id !== u.id && getStudentStatus(x) === 'PENDING');
+    setReviewUserId(next ? next.id : null);
+  };
+  const reviewUser = reviewUserId ? db.users.find((u) => u.id === reviewUserId) : null;
+
   const statusTone = (s) =>
     ({ PAID: 'green', ACTIVE: 'green', SUCCESS: 'green', PENDING: 'amber', PENDING_PAYMENT: 'amber', CANCELLED: 'red', REFUNDED: 'red', FAILED: 'red', MAINTENANCE: 'amber' }[s] || 'slate');
 
@@ -1352,6 +1749,7 @@ function AdminPortal({ db, setDb }) {
     { id: 'stations', label: 'Nhà ga', icon: Building2 },
     { id: 'fares', label: 'Giá vé & tuyến', icon: Banknote },
     { id: 'promos', label: 'Khuyến mãi', icon: Tag },
+    { id: 'students', label: 'Duyệt thẻ HSSV', icon: GraduationCap, badge: stats.studentPending },
     { id: 'customers', label: 'Khách hàng', icon: Users },
     { id: 'support', label: 'Hỗ trợ', icon: MessageSquare }
   ];
@@ -1389,6 +1787,11 @@ function AdminPortal({ db, setDb }) {
                 }`}
               >
                 <Icon className="w-4 h-4" /> {t.label}
+                {t.badge > 0 && (
+                  <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-white text-[10px] font-extrabold flex items-center justify-center">
+                    {t.badge}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -1407,9 +1810,14 @@ function AdminPortal({ db, setDb }) {
                 ['Khách hàng', stats.customers, 'text-slate-900'],
                 ['Đơn đã thanh toán', stats.paid, 'text-emerald-700'],
                 ['Yêu cầu hỗ trợ', stats.support, 'text-slate-900'],
-                ['Tổng tiền đã hoàn', fmtMoney(stats.refunded), 'text-rose-600']
+                ['Tổng tiền đã hoàn', fmtMoney(stats.refunded), 'text-rose-600'],
+                ['Thẻ HSSV chờ duyệt', stats.studentPending, 'text-amber-600']
               ].map(([l, v, c]) => (
-                <div key={l} className={`${card} p-4`}>
+                <div
+                  key={l}
+                  className={`${card} p-4 ${l === 'Thẻ HSSV chờ duyệt' ? 'cursor-pointer hover:border-amber-300' : ''}`}
+                  onClick={l === 'Thẻ HSSV chờ duyệt' ? () => { setStudentFilter('PENDING'); setTab('students'); } : undefined}
+                >
                   <div className="text-[11px] font-semibold text-slate-500">{l}</div>
                   <div className={`text-2xl font-extrabold mt-1 ${c}`}>{v}</div>
                 </div>
@@ -1632,6 +2040,93 @@ function AdminPortal({ db, setDb }) {
           </div>
         )}
 
+        {/* DUYỆT THẺ HSSV */}
+        {tab === 'students' && (
+          <div className={`${card} p-5 space-y-4`}>
+            <div className="flex flex-wrap gap-2 items-center">
+              <input
+                value={studentQuery}
+                onChange={(e) => setStudentQuery(e.target.value)}
+                placeholder="Tìm tên / email / trường / MSSV"
+                className={`${inputCls} max-w-xs`}
+              />
+              {['PENDING', 'APPROVED', 'REJECTED', 'ALL'].map((s) => (
+                <button
+                  key={s}
+                  onClick={() => setStudentFilter(s)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold ${studentFilter === s ? 'bg-[#0B4F9F] text-white' : 'bg-slate-100'}`}
+                >
+                  {s === 'ALL' ? 'Tất cả' : STUDENT_STATUS_LABEL[s]} ({studentCount(s)})
+                </button>
+              ))}
+            </div>
+
+            {studentList.length === 0 ? (
+              <p className="text-xs text-slate-500 py-6 text-center">
+                {studentFilter === 'PENDING' ? 'Không còn thẻ HSSV nào chờ duyệt.' : 'Không có hồ sơ HSSV phù hợp.'}
+              </p>
+            ) : (
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {studentList.map((u) => {
+                  const st = getStudentStatus(u);
+                  const warns = getStudentCardWarnings(u, db.users);
+                  return (
+                    <div key={u.id} className="border border-slate-200 rounded-xl overflow-hidden flex flex-col">
+                      <button
+                        type="button"
+                        onClick={() => setReviewUserId(u.id)}
+                        className="h-40 bg-slate-100 flex items-center justify-center group relative"
+                        title="Bấm để kiểm tra ảnh thẻ"
+                      >
+                        {u.studentCardImage ? (
+                          <img src={u.studentCardImage} alt={`Thẻ của ${u.fullName}`} className="max-h-full max-w-full object-contain" />
+                        ) : (
+                          <span className="text-xs text-slate-400 flex flex-col items-center gap-1">
+                            <ImageIcon className="w-7 h-7" /> Chưa có ảnh
+                          </span>
+                        )}
+                        <span className="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition flex items-center justify-center">
+                          <span className="opacity-0 group-hover:opacity-100 bg-white text-slate-900 text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1">
+                            <Eye className="w-3.5 h-3.5" /> Xem ảnh lớn
+                          </span>
+                        </span>
+                      </button>
+                      <div className="p-3 text-xs space-y-1 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-sm text-slate-900 truncate">{u.fullName}</span>
+                          <AdminBadge tone={STUDENT_TONE[st]}>{STUDENT_STATUS_LABEL[st]}</AdminBadge>
+                        </div>
+                        <div className="text-slate-600 truncate">{u.schoolName || '—'}</div>
+                        <div>
+                          MSSV: <span className="font-mono font-bold">{u.studentCode || '—'}</span>
+                        </div>
+                        <div className="text-slate-400">Gửi lúc {fmtTime(u.studentSubmittedAt || u.createdAt)}</div>
+                        {st === 'REJECTED' && u.studentRejectReason && (
+                          <div className="text-rose-600">Lý do: {u.studentRejectReason}</div>
+                        )}
+                        {warns.length > 0 && (
+                          <div className="text-amber-700 font-semibold flex items-start gap-1">
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" /> {warns[0]}
+                            {warns.length > 1 && ` (+${warns.length - 1})`}
+                          </div>
+                        )}
+                      </div>
+                      <div className="p-3 pt-0 flex gap-2">
+                        <button
+                          onClick={() => setReviewUserId(u.id)}
+                          className="flex-1 py-2 rounded-lg bg-[#0B4F9F] hover:bg-[#093f7f] text-white text-xs font-bold"
+                        >
+                          {st === 'PENDING' ? 'Kiểm tra & duyệt' : 'Xem lại'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* KHÁCH HÀNG */}
         {tab === 'customers' && (
           <div className={`${card} p-5 space-y-4`}>
@@ -1644,7 +2139,15 @@ function AdminPortal({ db, setDb }) {
                   .filter((u) => `${u.fullName} ${u.email} ${u.phone}`.toLowerCase().includes(customerQuery.trim().toLowerCase()))
                   .map((u) => (
                     <tr key={u.id} className="border-b border-slate-100">
-                      <td className="py-2 font-bold">{u.fullName}</td><td>{u.email}</td><td>{u.phone}</td><td>{u.schoolName || '—'}</td>
+                      <td className="py-2 font-bold">{u.fullName}</td><td>{u.email}</td><td>{u.phone}</td>
+                      <td>
+                        {u.schoolName || '—'}
+                        {getStudentStatus(u) !== 'NONE' && (
+                          <button onClick={() => setReviewUserId(u.id)} className="ml-1.5" title="Kiểm tra thẻ HSSV">
+                            <AdminBadge tone={STUDENT_TONE[getStudentStatus(u)]}>HSSV: {STUDENT_STATUS_LABEL[getStudentStatus(u)]}</AdminBadge>
+                          </button>
+                        )}
+                      </td>
                       <td>{db.orders.filter((o) => o.userId === u.id).length}</td>
                       <td><AdminBadge tone={u.active === false ? 'red' : 'green'}>{u.active === false ? 'Đã khóa' : 'Hoạt động'}</AdminBadge></td>
                       <td className="space-x-3">
@@ -1692,6 +2195,28 @@ function AdminPortal({ db, setDb }) {
               <div>Thành tiền: <b>{fmtMoney(o.finalAmount)}</b></div>
               <div>Thanh toán: {pay ? `${pay.providerName} — ${pay.status}` : 'Chưa có'}</div>
               <div>Trạng thái: <AdminBadge tone={statusTone(o.status)}>{o.status}</AdminBadge></div>
+              {o.studentCardImage && (() => {
+                const owner = userOf(o.userId);
+                const st = getStudentStatus(owner);
+                return (
+                  <div className="mt-2 p-3 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2 text-xs">
+                    <div className="flex justify-between items-center">
+                      <span className="font-bold text-emerald-900">Thẻ HSSV nộp kèm đơn</span>
+                      <AdminBadge tone={STUDENT_TONE[st]}>{STUDENT_STATUS_LABEL[st]}</AdminBadge>
+                    </div>
+                    <div>{o.studentSchool} • <span className="font-mono font-bold">{o.studentCode}</span></div>
+                    <img src={o.studentCardImage} alt="Thẻ HSSV của đơn" className="w-full max-h-40 object-contain rounded-lg bg-white border border-emerald-200" />
+                    {owner && (
+                      <button
+                        onClick={() => { setSelectedOrder(null); setReviewUserId(owner.id); }}
+                        className="w-full py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-800 font-bold"
+                      >
+                        Mở kiểm tra thẻ HSSV của khách
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
               <div className="flex gap-2 pt-3">
                 {o.status !== 'CANCELLED' && o.status !== 'REFUNDED' && (
                   <button onClick={() => cancelOrder(o, o.status === 'PAID')} className="px-3 py-2 rounded-lg bg-rose-600 text-white text-xs font-bold">
@@ -1704,6 +2229,17 @@ function AdminPortal({ db, setDb }) {
           </div>
         );
       })()}
+
+      {/* Kiểm tra thẻ HSSV */}
+      {reviewUser && (
+        <StudentCardReviewModal
+          key={reviewUser.id}
+          user={reviewUser}
+          db={db}
+          onClose={() => setReviewUserId(null)}
+          onDecide={(decision, opts) => reviewStudent(reviewUser, decision, opts)}
+        />
+      )}
 
       {/* Form nhà ga */}
       {stationForm && (
@@ -2675,10 +3211,12 @@ export default function App({ mode } = {}) {
         email: form.email.trim().toLowerCase(),
         phone: form.phone.trim(),
         passwordHash: form.password,
-        isStudent,
-        schoolName: isStudent ? resolvedSchool : '',
-        studentCode: isStudent ? studentCode.trim().toUpperCase() : '',
-        studentCardImage: isStudent ? cardImage : '',
+        ...studentProfilePatch(
+          null,
+          isStudent
+            ? { schoolName: resolvedSchool, studentCode: studentCode.trim().toUpperCase(), studentCardImage: cardImage }
+            : null
+        ),
         active: true,
         createdAt: new Date().toISOString()
       };
@@ -3064,6 +3602,19 @@ export default function App({ mode } = {}) {
           showToast('error', 'Vui lòng tải lên ảnh thẻ Học sinh - Sinh viên để xác thực.');
           return;
         }
+        // Thẻ đã bị admin từ chối mà khách vẫn gửi lại y hệt thì không cho mua vé HSSV
+        const draft = studentProfilePatch(currentUser, {
+          schoolName: resolvedSchool,
+          studentCode: studentCodeInput.trim().toUpperCase(),
+          studentCardImage
+        });
+        if (draft.studentVerifyStatus === 'REJECTED') {
+          showToast(
+            'error',
+            `Thẻ HSSV này đã bị từ chối${currentUser?.studentRejectReason ? `: ${currentUser.studentRejectReason}` : ''}. Vui lòng tải ảnh thẻ khác hoặc sửa thông tin.`
+          );
+          return;
+        }
       }
 
       setConfirmModal({
@@ -3132,10 +3683,11 @@ export default function App({ mode } = {}) {
                   u.id === currentUser.id
                     ? {
                         ...u,
-                        isStudent: true,
-                        schoolName: resolvedSchool,
-                        studentCode: studentCodeInput.trim().toUpperCase(),
-                        studentCardImage: studentCardImage
+                        ...studentProfilePatch(u, {
+                          schoolName: resolvedSchool,
+                          studentCode: studentCodeInput.trim().toUpperCase(),
+                          studentCardImage
+                        })
                       }
                     : u
                 )
@@ -3202,7 +3754,8 @@ export default function App({ mode } = {}) {
               </div>
 
               {selectedTicketType.requiresStudentId && (
-                <div className="mt-4">
+                <div className="mt-4 space-y-3">
+                  <StudentStatusNotice user={currentUser} />
                   <StudentVerificationFields
                     schoolSelect={schoolSelect}
                     setSchoolSelect={setSchoolSelect}
@@ -3938,7 +4491,9 @@ export default function App({ mode } = {}) {
                         Đã hoàn {formatCurrency(getRefundInfo(tk, db, now).amount)} lúc {formatDateTime(tk.refundedAt)}
                       </div>
                     ) : (
-                      <div className="text-center text-xs text-slate-400 py-1">Vé đã bị hủy</div>
+                      <div className="text-center text-xs text-slate-400 py-1">
+                        Vé đã bị hủy{tk.cancelReason ? ` – ${tk.cancelReason}` : ''}
+                      </div>
                     )}
                     {tk.status === 'ACTIVE' && (() => {
                       const r = getRefundInfo(tk, db, now);
@@ -4237,6 +4792,12 @@ export default function App({ mode } = {}) {
         }
       }
 
+      const studentInfo = isStudent
+        ? { schoolName: resolvedSchool, studentCode: studentCode.trim().toUpperCase(), studentCardImage }
+        : null;
+      const before = getStudentStatus(currentUser);
+      const after = studentProfilePatch(currentUser, studentInfo).studentVerifyStatus;
+
       setDb((prev) => ({
         ...prev,
         users: prev.users.map((u) =>
@@ -4245,15 +4806,17 @@ export default function App({ mode } = {}) {
                 ...u,
                 fullName: fullName.trim(),
                 phone: phone.trim(),
-                isStudent,
-                schoolName: isStudent ? resolvedSchool : '',
-                studentCode: isStudent ? studentCode.trim().toUpperCase() : '',
-                studentCardImage: isStudent ? studentCardImage : ''
+                ...studentProfilePatch(u, studentInfo)
               }
             : u
         )
       }));
-      showToast('success', 'Đã cập nhật thông tin tài khoản & hồ sơ HSSV!');
+      showToast(
+        'success',
+        after === 'PENDING' && before !== 'PENDING'
+          ? 'Đã lưu hồ sơ! Thẻ HSSV đã được gửi, vui lòng chờ nhân viên duyệt.'
+          : 'Đã cập nhật thông tin tài khoản & hồ sơ HSSV!'
+      );
     };
 
     const handleChangePassword = (e) => {
@@ -4283,13 +4846,27 @@ export default function App({ mode } = {}) {
           <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
             Thông Tin Tài Khoản Hành Khách
           </h1>
-          {currentUser?.isStudent && currentUser?.studentCode && (
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold bg-emerald-100 text-[#059669] px-3.5 py-1.5 rounded-full">
+          {getStudentStatus(currentUser) !== 'NONE' && (
+            <span
+              className={`inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-1.5 rounded-full ${
+                {
+                  APPROVED: 'bg-emerald-100 text-[#059669]',
+                  PENDING: 'bg-amber-100 text-amber-800',
+                  REJECTED: 'bg-rose-100 text-rose-700'
+                }[getStudentStatus(currentUser)]
+              }`}
+            >
               <GraduationCap className="w-4 h-4" />
-              Đã xác thực HSSV • {currentUser.schoolName}
+              {getStudentStatus(currentUser) === 'APPROVED'
+                ? `Đã xác thực HSSV • ${currentUser.schoolName}`
+                : getStudentStatus(currentUser) === 'PENDING'
+                ? 'Thẻ HSSV đang chờ duyệt'
+                : 'Thẻ HSSV bị từ chối'}
             </span>
           )}
         </div>
+
+        <StudentStatusNotice user={currentUser} />
 
         <div className="grid lg:grid-cols-12 gap-6">
           <form
