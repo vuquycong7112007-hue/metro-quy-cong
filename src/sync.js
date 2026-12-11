@@ -168,9 +168,15 @@ function applyChanges(prev, changes) {
   return next;
 }
 
-function buildFromRows(prev, rows) {
+// Lần tải đầu: lấy dữ liệu máy chủ, NHƯNG giữ lại bản ghi chỉ có trên máy này
+// (vd. khách đăng ký lúc đang mất kết nối / lúc web chưa tải xong) để gửi lên, không xóa mất.
+// Bản ghi máy chủ đã có (hoặc đã bị xóa trên máy chủ) thì theo máy chủ.
+function mergeInitial(prev, rows, serverKeys) {
   const next = { ...prev };
-  for (const tbl of SYNCED_TABLES) next[tbl] = [];
+  for (const tbl of SYNCED_TABLES) {
+    const localOnly = (prev[tbl] || []).filter((item) => !serverKeys.has(`${tbl}:${rowIdOf(tbl, item)}`));
+    next[tbl] = localOnly;
+  }
   for (const r of rows) if (next[r.tbl]) next[r.tbl].push(r.data);
   for (const tbl of SYNCED_TABLES) sortTable(tbl, next[tbl]);
   return next;
@@ -186,6 +192,9 @@ function createEngine({ getDb, setDb, setStatus, setError }) {
   let pullAgain = false;
   let pushing = false;
   let pushAgain = false;
+  // Vừa áp dữ liệu từ máy chủ mà giao diện chưa vẽ lại: chưa được gửi lên
+  // (tránh hiểu nhầm bản ghi mới về là "bị xóa trên máy này")
+  let awaitingCommit = false;
   const timers = new Set();
   let poll = null;
   let channel = null;
@@ -198,8 +207,10 @@ function createEngine({ getDb, setDb, setStatus, setError }) {
     timers.add(t);
   };
   const fail = (e) => {
+    const msg = e?.message || String(e);
+    console.warn('[Metro sync]', msg);
     setStatus('offline');
-    setError(e?.message || String(e));
+    setError(msg);
   };
   const ok = () => {
     setStatus('online');
@@ -210,6 +221,10 @@ function createEngine({ getDb, setDb, setStatus, setError }) {
     if (!ready || myGen !== gen) return;
     if (pushing) {
       pushAgain = true;
+      return;
+    }
+    if (awaitingCommit) {
+      later(() => push(myGen), 100);
       return;
     }
     pushing = true;
@@ -249,7 +264,10 @@ function createEngine({ getDb, setDb, setStatus, setError }) {
       if (myGen !== gen) return;
       cursor = maxUpdated(cursor, rows);
       const changes = collectRemoteChanges(rows, snap);
-      if (Object.keys(changes).length) setDb((prev) => applyChanges(prev, changes));
+      if (Object.keys(changes).length) {
+        awaitingCommit = true;
+        setDb((prev) => applyChanges(prev, changes));
+      }
       ok();
     } catch (e) {
       fail(e);
@@ -267,16 +285,15 @@ function createEngine({ getDb, setDb, setStatus, setError }) {
       const rows = await fetchSince(client, null);
       if (myGen !== gen) return;
       const live = rows.filter((r) => !r.deleted && r.data != null && SYNCED_TABLES.includes(r.tbl));
+      const serverKeys = new Set(rows.map((r) => `${r.tbl}:${r.id}`)); // gồm cả bản ghi đã xóa
       cursor = maxUpdated(null, rows);
       snap.clear();
+      for (const r of live) snap.set(`${r.tbl}:${r.id}`, stable(r.data));
       ready = true;
-      if (live.length === 0) {
-        // Máy chủ còn trống: đưa dữ liệu đang có trên máy này lên làm dữ liệu gốc
-        await push(myGen);
-      } else {
-        for (const r of live) snap.set(`${r.tbl}:${r.id}`, stable(r.data));
-        setDb((prev) => buildFromRows(prev, live));
-      }
+      // Máy chủ trống thì toàn bộ dữ liệu trên máy này được gửi lên làm dữ liệu gốc;
+      // ngược lại chỉ những bản ghi máy chủ chưa từng có mới được gửi lên.
+      awaitingCommit = true;
+      setDb((prev) => mergeInitial(prev, live, serverKeys));
       ok();
     } catch (e) {
       if (myGen !== gen) return;
@@ -332,6 +349,7 @@ function createEngine({ getDb, setDb, setStatus, setError }) {
       }
     },
     localChanged() {
+      awaitingCommit = false;
       if (!ready) return;
       const myGen = gen;
       later(() => push(myGen), 250);
