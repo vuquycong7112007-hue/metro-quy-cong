@@ -8,8 +8,9 @@ import {
   RefreshCw, Zap, Award, Filter, Eye, Lock, AlertCircle, RotateCcw, Navigation,
   GraduationCap, Upload, Image as ImageIcon, Trash2, IdCard,
   LayoutDashboard, Users, Plus, Save, Banknote, Receipt,
-  ZoomIn, ZoomOut, RotateCw, Download
+  ZoomIn, ZoomOut, RotateCw, Download, Cloud, CloudOff
 } from 'lucide-react';
+import { useCloudSync } from './sync.js';
 
 const STORAGE_KEY = 'METRO_QUY_CONG_CUSTOMER_MVP_V3';
 
@@ -67,6 +68,94 @@ const buildDemoStudentCardSvg = (
 const HANOI_SCHOOLS = VIETNAM_SCHOOLS;
 const PHONE_REGEX = /^0\d{9}$/;
 
+// Mã số duy nhất giữa nhiều máy (không dùng "độ dài danh sách + 1" vì 2 máy có thể ra trùng mã)
+let lastGeneratedId = 0;
+const newId = () => {
+  let id = Date.now() * 1000 + Math.floor(Math.random() * 1000);
+  if (id <= lastGeneratedId) id = lastGeneratedId + 1;
+  lastGeneratedId = id;
+  return id;
+};
+
+// ----- Mật khẩu: lưu dạng băm SHA-256 (dữ liệu giờ nằm trên máy chủ, không lưu mật khẩu thô) -----
+const SHA256_K = [
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+];
+function sha256Hex(text) {
+  const bytes = new TextEncoder().encode(text);
+  const total = ((bytes.length + 9 + 63) >> 6) << 6;
+  const buf = new Uint8Array(total);
+  buf.set(bytes);
+  buf[bytes.length] = 0x80;
+  const view = new DataView(buf.buffer);
+  view.setUint32(total - 8, Math.floor(bytes.length / 0x20000000));
+  view.setUint32(total - 4, (bytes.length << 3) >>> 0);
+  const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+  const W = new Uint32Array(64);
+  const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+  for (let off = 0; off < total; off += 64) {
+    for (let i = 0; i < 16; i++) W[i] = view.getUint32(off + i * 4);
+    for (let i = 16; i < 64; i++) {
+      const s0 = rotr(W[i - 15], 7) ^ rotr(W[i - 15], 18) ^ (W[i - 15] >>> 3);
+      const s1 = rotr(W[i - 2], 17) ^ rotr(W[i - 2], 19) ^ (W[i - 2] >>> 10);
+      W[i] = (W[i - 16] + s0 + W[i - 7] + s1) >>> 0;
+    }
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let i = 0; i < 64; i++) {
+      const t1 = (h + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + SHA256_K[i] + W[i]) >>> 0;
+      const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;
+      h = g; g = f; f = e; e = (d + t1) >>> 0;
+      d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+    }
+    [a, b, c, d, e, f, g, h].forEach((v, i) => { H[i] = (H[i] + v) >>> 0; });
+  }
+  return H.map((x) => x.toString(16).padStart(8, '0')).join('');
+}
+const hashPassword = (email, password) =>
+  `sha256$${sha256Hex(`metroqc|${String(email || '').trim().toLowerCase()}|${password}`)}`;
+// Tài khoản cũ còn lưu mật khẩu thô vẫn đăng nhập được (và được đổi sang dạng băm khi đăng nhập)
+const checkPassword = (user, password) => {
+  const stored = String(user?.passwordHash || '');
+  return stored.startsWith('sha256$') ? stored === hashPassword(user.email, password) : stored === password;
+};
+
+// Thu nhỏ ảnh thẻ trước khi lưu (ảnh điện thoại vài MB -> vài trăm KB) để đồng bộ nhanh giữa các máy
+const compressImageFile = (file, maxSide = 1400, quality = 0.82) =>
+  new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onerror = () => resolve('');
+    reader.onload = () => {
+      const src = String(reader.result || '');
+      const img = new Image();
+      img.onerror = () => resolve(src);
+      img.onload = () => {
+        try {
+          const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const out = canvas.toDataURL('image/jpeg', quality);
+          resolve(out.startsWith('data:image/jpeg') && out.length < src.length ? out : src);
+        } catch (e) {
+          resolve(src);
+        }
+      };
+      img.src = src;
+    };
+    reader.readAsDataURL(file);
+  });
+
 // ----- Chính sách hoàn tiền: hoàn 100% nếu vé CHƯA QUÉT và còn trong thời hạn -----
 const REFUND_WINDOWS = {
   SINGLE: { ms: 15 * 60 * 1000, label: '15 phút' },
@@ -114,6 +203,21 @@ function getStudentStatus(u) {
   if (!u) return 'NONE';
   if (u.studentVerifyStatus) return u.studentVerifyStatus;
   return u.studentCardImage || u.studentCode ? 'PENDING' : 'NONE';
+}
+
+// Quyền dùng dịch vụ theo trạng thái xác thực HSSV:
+// - Khách thường (NONE): mua mọi vé trừ vé HSSV
+// - Đã gửi thẻ, chờ duyệt (PENDING): đăng nhập được nhưng CHƯA mua được vé nào
+// - Bị từ chối (REJECTED): không mua được vé, vé đang có bị khóa
+// - Đã duyệt (APPROVED): dùng đầy đủ, mua được cả vé HSSV
+function getServiceAccess(u) {
+  const status = getStudentStatus(u);
+  return {
+    status,
+    canBuy: status === 'NONE' || status === 'APPROVED',
+    canBuyStudent: status === 'APPROVED',
+    canUseTickets: status !== 'REJECTED'
+  };
 }
 
 // Gộp thông tin HSSV mới vào tài khoản. Đổi trường / MSSV / ảnh thẻ thì phải chờ admin duyệt lại.
@@ -577,16 +681,22 @@ function StudentVerificationFields({
       onToast?.('error', 'Vui lòng chọn tệp hình ảnh hợp lệ (JPG, PNG, WEBP...).');
       return;
     }
-    if (file.size > 3 * 1024 * 1024) {
-      onToast?.('error', 'Dung lượng ảnh thẻ tối đa 3MB để đảm bảo lưu trữ mượt mà.');
+    if (file.size > 10 * 1024 * 1024) {
+      onToast?.('error', 'Ảnh thẻ tối đa 10MB.');
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      setCardImage(String(reader.result || ''));
+    compressImageFile(file).then((dataUrl) => {
+      if (!dataUrl) {
+        onToast?.('error', 'Không đọc được ảnh, vui lòng chọn ảnh khác.');
+        return;
+      }
+      if (dataUrl.length > 2 * 1024 * 1024) {
+        onToast?.('error', 'Ảnh quá lớn sau khi nén, vui lòng chụp lại ảnh nhỏ hơn.');
+        return;
+      }
+      setCardImage(dataUrl);
       onToast?.('success', 'Đã tải lên ảnh thẻ Học sinh - Sinh viên!');
-    };
-    reader.readAsDataURL(file);
+    });
   };
 
   return (
@@ -716,7 +826,7 @@ function StudentVerificationFields({
               Nhấn để tải lên ảnh thẻ HSSV từ máy tính
             </div>
             <div className="text-[11px] text-slate-500">
-              Hỗ trợ JPG, PNG, WEBP (tối đa 3MB) • Rõ họ tên, tên trường & mã số
+              Hỗ trợ JPG, PNG, WEBP (tối đa 10MB, tự nén) • Rõ họ tên, tên trường & mã số
             </div>
           </button>
         )}
@@ -746,7 +856,7 @@ function StudentStatusNotice({ user }) {
         <XCircle className="w-4 h-4 shrink-0 mt-px" />
         <span>
           Thẻ HSSV của bạn <b>bị từ chối</b>
-          {user.studentRejectReason ? `: ${user.studentRejectReason}` : '.'} Hãy tải ảnh thẻ khác (hoặc sửa thông tin) để gửi duyệt lại.
+          {user.studentRejectReason ? `: ${user.studentRejectReason}` : '.'} Hãy tải ảnh thẻ khác (hoặc sửa thông tin) rồi gửi duyệt lại.
         </span>
       </div>
     );
@@ -755,8 +865,30 @@ function StudentStatusNotice({ user }) {
     <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2">
       <Clock className="w-4 h-4 shrink-0 mt-px" />
       <span>
-        Thẻ HSSV của bạn <b>đang chờ nhân viên duyệt</b>. Bạn vẫn mua được vé HSSV; nếu thẻ không hợp lệ, vé HSSV có thể bị vô hiệu.
+        Thẻ HSSV của bạn <b>đang chờ nhân viên duyệt</b>. Sau khi được duyệt bạn mới mua được Vé Tháng Ưu Tiên HSSV
+        (trang sẽ tự cập nhật, không cần tải lại).
       </span>
+    </div>
+  );
+}
+
+// Trạng thái đồng bộ với máy chủ (góc dưới bên trái)
+function SyncStatusPill({ cloud }) {
+  if (!cloud) return null;
+  const map = {
+    loading: { cls: 'bg-blue-50 text-blue-800 border-blue-200', icon: RefreshCw, text: 'Đang tải dữ liệu từ máy chủ...' },
+    online: { cls: 'bg-emerald-50 text-emerald-800 border-emerald-200', icon: Cloud, text: 'Đã đồng bộ' },
+    offline: { cls: 'bg-rose-50 text-rose-800 border-rose-200', icon: CloudOff, text: 'Mất kết nối máy chủ – đang lưu tạm trên máy này' }
+  };
+  const m = map[cloud.status] || map.loading;
+  const Icon = m.icon;
+  return (
+    <div
+      className={`fixed bottom-5 left-5 z-40 px-3 py-1.5 rounded-full border text-[11px] font-semibold shadow-sm flex items-center gap-1.5 ${m.cls}`}
+      title={cloud.error || ''}
+    >
+      <Icon className={`w-3.5 h-3.5 ${cloud.status === 'loading' ? 'animate-spin' : ''}`} />
+      {m.text}
     </div>
   );
 }
@@ -913,7 +1045,7 @@ function MetroChatbotWidget({ db, onAddMessage }) {
         `1. **Vé Lượt Tiêu Chuẩn:** 8.000đ + 2.000đ × số ga di chuyển (ví dụ 1 ga = 10.000đ).\n` +
         `2. **Vé Ngày Không Giới Hạn:** 30.000đ (đi không giới hạn trong 24 giờ).\n` +
         `3. **Vé Tháng Phổ Thông:** 200.000đ (không giới hạn 30 ngày).\n` +
-        `4. **Vé Tháng Ưu Tiên HSSV:** 100.000đ (giảm 50% cho học sinh, sinh viên khi chọn trường, điền MSSV và tải lên ảnh thẻ HSSV).`
+        `4. **Vé Tháng Ưu Tiên HSSV:** 100.000đ (giảm 50% cho học sinh, sinh viên khi gửi tên trường, MSSV, ảnh thẻ HSSV và được nhân viên duyệt).`
       );
     }
 
@@ -1423,7 +1555,7 @@ function StudentCardReviewModal({ user, db, onClose, onDecide }) {
               {activeStudentTickets.length > 0 && (
                 <label className="flex items-start gap-2 text-xs text-rose-700 cursor-pointer">
                   <input type="checkbox" className="mt-0.5 accent-rose-600" checked={cancelTickets} onChange={(e) => setCancelTickets(e.target.checked)} />
-                  Khi từ chối, vô hiệu luôn {activeStudentTickets.length} vé HSSV đang hiệu lực của khách này (không hoàn tiền)
+                  Hủy hẳn {activeStudentTickets.length} vé HSSV đang hiệu lực (không hoàn tiền). Không tick thì vé chỉ bị tạm khóa, duyệt lại sẽ mở.
                 </label>
               )}
               <div className="flex gap-2 pt-1">
@@ -1442,6 +1574,9 @@ function StudentCardReviewModal({ user, db, onClose, onDecide }) {
                   <XCircle className="w-4 h-4" /> Từ chối
                 </button>
               </div>
+              <p className="text-[11px] text-slate-500">
+                Từ chối: khách vẫn đăng nhập được nhưng không mua được vé, vé đang có bị tạm khóa. Duyệt: khách mua được mọi loại vé.
+              </p>
               {!checks.every(Boolean) && (
                 <p className="text-[11px] text-slate-400">Gợi ý: tích đủ 4 mục đối chiếu trước khi duyệt.</p>
               )}
@@ -1453,7 +1588,7 @@ function StudentCardReviewModal({ user, db, onClose, onDecide }) {
   );
 }
 
-function AdminPortal({ db, setDb }) {
+function AdminPortal({ db, setDb, cloud }) {
   const [session, setSession] = useState(() => localStorage.getItem(ADMIN_SESSION_KEY) === '1');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -1616,7 +1751,10 @@ function AdminPortal({ db, setDb }) {
   };
   const resetPassword = (u) => {
     if (!window.confirm(`Đặt lại mật khẩu của ${u.fullName} về 12345678?`)) return;
-    setDb((prev) => ({ ...prev, users: prev.users.map((x) => (x.id === u.id ? { ...x, passwordHash: '12345678' } : x)) }));
+    setDb((prev) => ({
+      ...prev,
+      users: prev.users.map((x) => (x.id === u.id ? { ...x, passwordHash: hashPassword(x.email, '12345678') } : x))
+    }));
     notify('ok', 'Đã đặt lại mật khẩu về 12345678.');
   };
   const saveStation = (e) => {
@@ -1865,7 +2003,7 @@ function AdminPortal({ db, setDb }) {
           <div className="flex justify-end">
             <button
               onClick={() => {
-                if (window.confirm('Khôi phục TOÀN BỘ dữ liệu về trạng thái mẫu ban đầu? Đơn hàng, vé, khách đăng ký mới sẽ mất.')) {
+                if (window.confirm('Khôi phục TOÀN BỘ dữ liệu về trạng thái mẫu ban đầu? Đơn hàng, vé, khách đăng ký mới sẽ mất trên MỌI máy (dữ liệu dùng chung trên máy chủ).')) {
                   setDb(INITIAL_DB);
                   notify('ok', 'Đã khôi phục dữ liệu mẫu.');
                 }
@@ -2289,20 +2427,26 @@ export default function App({ mode } = {}) {
   const [db, setDb] = useState(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) return JSON.parse(saved);
+      const parsed = saved ? JSON.parse(saved) : null;
+      if (parsed && Array.isArray(parsed.users) && Array.isArray(parsed.stations)) return { ...INITIAL_DB, ...parsed };
     } catch (e) {
       // Bỏ qua lỗi storage
     }
     return INITIAL_DB;
   });
 
+  // Bản lưu tạm trên máy (dùng khi mở lại trang / khi mất mạng). Dữ liệu gốc nằm trên Supabase.
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
     } catch (e) {
-      // Bỏ qua lỗi storage
+      // Bỏ qua lỗi storage (vd. đầy bộ nhớ vì nhiều ảnh thẻ)
     }
   }, [db]);
+
+  // Đồng bộ với máy chủ: khách ở máy này, admin ở máy khác đều thấy cùng dữ liệu
+  const cloud = useCloudSync(db, setDb);
+  const cloudLoading = cloud.status === 'loading';
 
   const pageFromHash = () => {
     if (typeof window === 'undefined') return 'home';
@@ -2349,13 +2493,23 @@ export default function App({ mode } = {}) {
   );
 
   useEffect(() => {
+    // Đợi tải xong dữ liệu từ máy chủ rồi mới kết luận "chưa đăng nhập" (tránh bị đẩy ra trang đăng nhập oan)
+    if (cloudLoading && currentUserId) return;
     const protectedPages = ['booking', 'payment', 'tickets', 'history', 'profile'];
     if (protectedPages.includes(routeState.page) && !currentUser) {
       setRouteState({ page: 'login', params: { redirectTo: routeState.page, redirectParams: {} } });
       pushRoute('login', true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routeState.page, currentUser]);
+  }, [routeState.page, currentUser, cloudLoading]);
+
+  // Phiên đăng nhập trỏ tới tài khoản không còn tồn tại (vd. admin khôi phục dữ liệu mẫu) thì bỏ phiên
+  useEffect(() => {
+    if (!cloudLoading && currentUserId && !currentUser) {
+      setCurrentUserId(null);
+      localStorage.removeItem('METRO_QC_CUSTOMER_USER_ID');
+    }
+  }, [cloudLoading, currentUserId, currentUser]);
 
   // Tài khoản bị admin khóa: tự đăng xuất ngay cả khi đang đăng nhập sẵn
   useEffect(() => {
@@ -2398,6 +2552,73 @@ export default function App({ mode } = {}) {
       setPageLoading(false);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }, 200);
+  };
+
+  // Màn hình chặn khi tài khoản HSSV chưa được duyệt / bị từ chối
+  const renderServiceBlocked = () => {
+    const st = getStudentStatus(currentUser);
+    const rejected = st === 'REJECTED';
+    return (
+      <div className="max-w-xl mx-auto px-4 py-16">
+        <div className={`rounded-3xl p-8 border text-center space-y-4 ${rejected ? 'bg-rose-50 border-rose-200' : 'bg-amber-50 border-amber-200'}`}>
+          <div className={`w-14 h-14 rounded-full mx-auto flex items-center justify-center ${rejected ? 'bg-rose-100 text-rose-600' : 'bg-amber-100 text-amber-700'}`}>
+            {rejected ? <XCircle className="w-8 h-8" /> : <Clock className="w-8 h-8" />}
+          </div>
+          <h2 className="text-xl font-extrabold text-slate-900">
+            {rejected ? 'Tài khoản chưa được xác thực HSSV' : 'Đang chờ duyệt thẻ HSSV'}
+          </h2>
+          <p className="text-sm text-slate-700 leading-relaxed">
+            {rejected ? (
+              <>
+                Nhân viên đã <b>từ chối</b> thẻ HSSV của bạn
+                {currentUser?.studentRejectReason ? <> với lý do: <b>{currentUser.studentRejectReason}</b></> : ''}. Bạn không
+                thể mua vé hoặc sử dụng vé cho tới khi gửi lại thẻ hợp lệ và được duyệt.
+              </>
+            ) : (
+              <>
+                Bạn đã gửi thẻ HSSV. Sau khi nhân viên <b>duyệt</b>, bạn mới mua được vé. Trang này sẽ tự mở khóa khi được duyệt, không
+                cần tải lại.
+              </>
+            )}
+          </p>
+          <div className="flex flex-wrap justify-center gap-2 pt-1">
+            <button
+              onClick={() => navigate('profile')}
+              className={`px-5 py-2.5 rounded-xl text-white font-bold text-sm ${rejected ? 'bg-rose-600 hover:bg-rose-700' : 'bg-[#0B4F9F] hover:bg-blue-800'}`}
+            >
+              {rejected ? 'Gửi lại thẻ HSSV' : 'Xem hồ sơ HSSV'}
+            </button>
+            <button onClick={() => navigate('support')} className="px-5 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 font-bold text-sm">
+              Liên hệ hỗ trợ
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  // Dải thông báo dưới thanh menu cho tài khoản HSSV chưa được duyệt / bị từ chối
+  const renderAccountBanner = () => {
+    const st = getStudentStatus(currentUser);
+    if (!currentUser || (st !== 'PENDING' && st !== 'REJECTED')) return null;
+    const rejected = st === 'REJECTED';
+    return (
+      <div className={`${rejected ? 'bg-rose-600' : 'bg-amber-500'} text-white`}>
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 text-xs sm:text-sm font-semibold flex flex-wrap items-center justify-between gap-2">
+          <span className="flex items-center gap-2">
+            {rejected ? <XCircle className="w-4 h-4 shrink-0" /> : <Clock className="w-4 h-4 shrink-0" />}
+            {rejected
+              ? `Thẻ HSSV bị từ chối${currentUser.studentRejectReason ? `: ${currentUser.studentRejectReason}` : ''} – tài khoản tạm thời không mua/dùng được vé.`
+              : 'Thẻ HSSV của bạn đang chờ nhân viên duyệt – duyệt xong mới mua được vé.'}
+          </span>
+          {routeState.page !== 'profile' && (
+            <button onClick={() => navigate('profile')} className="px-3 py-1 rounded-lg bg-white/20 hover:bg-white/30 font-bold">
+              {rejected ? 'Gửi lại thẻ' : 'Xem hồ sơ'}
+            </button>
+          )}
+        </div>
+      </div>
+    );
   };
 
   const handleLoginSuccess = (user, redirectInfo) => {
@@ -3131,7 +3352,7 @@ export default function App({ mode } = {}) {
               <strong>Trẻ em dưới 6 tuổi, người cao tuổi trên 60 tuổi và người khuyết tật:</strong> Được miễn phí vé khi xuất trình giấy tờ hợp lệ tại quầy hỗ trợ nhà ga.
             </li>
             <li>
-              <strong>Vé tháng ưu tiên HSSV:</strong> Áp dụng cho học sinh phổ thông, sinh viên đại học/cao đẳng chính quy khi nhập mã thẻ HSSV hợp lệ.
+              <strong>Vé tháng ưu tiên HSSV:</strong> Áp dụng cho học sinh phổ thông, sinh viên đại học/cao đẳng chính quy: gửi ảnh thẻ HSSV ở trang Tài khoản, nhân viên duyệt xong là mua được.
             </li>
           </ul>
         </div>
@@ -3206,11 +3427,11 @@ export default function App({ mode } = {}) {
       }
 
       const newUser = {
-        id: db.users.length + 1,
+        id: newId(),
         fullName: form.fullName.trim(),
         email: form.email.trim().toLowerCase(),
         phone: form.phone.trim(),
-        passwordHash: form.password,
+        passwordHash: hashPassword(form.email, form.password),
         ...studentProfilePatch(
           null,
           isStudent
@@ -3227,6 +3448,12 @@ export default function App({ mode } = {}) {
       }));
 
       handleLoginSuccess(newUser, routeState.params);
+      if (isStudent) {
+        setTimeout(
+          () => showToast('info', 'Thẻ HSSV đã được gửi. Nhân viên duyệt xong bạn mới mua được vé.'),
+          300
+        );
+      }
     };
 
     return (
@@ -3378,11 +3605,15 @@ export default function App({ mode } = {}) {
 
     const handleSubmit = (e) => {
       e.preventDefault();
+      if (cloudLoading) {
+        showToast('info', 'Đang tải dữ liệu từ máy chủ, vui lòng thử lại sau giây lát.');
+        return;
+      }
       const user = db.users.find(
         (u) =>
           (u.email.toLowerCase() === identifier.trim().toLowerCase() ||
             u.phone === identifier.trim()) &&
-          u.passwordHash === password
+          checkPassword(u, password)
       );
 
       if (!user) {
@@ -3392,6 +3623,14 @@ export default function App({ mode } = {}) {
       if (user.active === false) {
         showToast('error', 'Tài khoản đã bị khóa. Vui lòng liên hệ hotline 1900 6886.');
         return;
+      }
+
+      // Tài khoản cũ còn lưu mật khẩu thô: đổi sang dạng băm
+      if (!String(user.passwordHash || '').startsWith('sha256$')) {
+        setDb((prev) => ({
+          ...prev,
+          users: prev.users.map((u) => (u.id === user.id ? { ...u, passwordHash: hashPassword(u.email, password) } : u))
+        }));
       }
 
       handleLoginSuccess(user, routeState.params);
@@ -3586,36 +3825,18 @@ export default function App({ mode } = {}) {
         return;
       }
 
-      const resolvedSchool =
-        schoolSelect === '__OTHER__' ? customSchool.trim() : schoolSelect.trim();
-
-      if (selectedTicketType.requiresStudentId) {
-        if (!resolvedSchool) {
-          showToast('error', 'Vui lòng chọn hoặc nhập Tên trường học của bạn.');
-          return;
-        }
-        if (!studentCodeInput.trim()) {
-          showToast('error', 'Vui lòng nhập Mã số sinh viên / Mã thẻ học sinh.');
-          return;
-        }
-        if (!studentCardImage) {
-          showToast('error', 'Vui lòng tải lên ảnh thẻ Học sinh - Sinh viên để xác thực.');
-          return;
-        }
-        // Thẻ đã bị admin từ chối mà khách vẫn gửi lại y hệt thì không cho mua vé HSSV
-        const draft = studentProfilePatch(currentUser, {
-          schoolName: resolvedSchool,
-          studentCode: studentCodeInput.trim().toUpperCase(),
-          studentCardImage
-        });
-        if (draft.studentVerifyStatus === 'REJECTED') {
-          showToast(
-            'error',
-            `Thẻ HSSV này đã bị từ chối${currentUser?.studentRejectReason ? `: ${currentUser.studentRejectReason}` : ''}. Vui lòng tải ảnh thẻ khác hoặc sửa thông tin.`
-          );
-          return;
-        }
+      const access = getServiceAccess(currentUser);
+      if (!access.canBuy) {
+        showToast('error', 'Tài khoản HSSV chưa được duyệt nên chưa mua được vé.');
+        return;
       }
+      if (selectedTicketType.requiresStudentId && !access.canBuyStudent) {
+        showToast('error', 'Vé HSSV chỉ mua được sau khi thẻ HSSV của bạn được nhân viên duyệt.');
+        return;
+      }
+
+      // Vé HSSV dùng đúng thông tin thẻ đã được duyệt trong hồ sơ
+      const resolvedSchool = currentUser?.schoolName || '';
 
       setConfirmModal({
         title: 'Xác nhận đặt vé điện tử',
@@ -3624,8 +3845,8 @@ export default function App({ mode } = {}) {
         )}?`,
         confirmText: 'Tạo đơn & Thanh toán',
         onConfirm: () => {
-          const newOrderId = db.orders.length + 1;
-          const orderCode = `MQC-ORD-2026${String(newOrderId).padStart(4, '0')}`;
+          const newOrderId = newId();
+          const orderCode = `MQC-ORD-${new Date().getFullYear()}${String(newOrderId).slice(-8)}`;
           const nowIso = new Date().toISOString();
           const isHssvOrder = selectedTicketType.requiresStudentId;
 
@@ -3644,13 +3865,13 @@ export default function App({ mode } = {}) {
             status: 'PENDING',
             passengerNote: note.trim(),
             studentSchool: isHssvOrder ? resolvedSchool : '',
-            studentCode: isHssvOrder ? studentCodeInput.trim().toUpperCase() : '',
-            studentCardImage: isHssvOrder ? studentCardImage : '',
+            studentCode: isHssvOrder ? currentUser.studentCode : '',
+            studentCardImage: isHssvOrder ? currentUser.studentCardImage : '',
             createdAt: nowIso
           };
 
-          const createdTickets = Array.from({ length: quantity }, (_, idx) => {
-            const tId = db.tickets.length + idx + 1;
+          const createdTickets = Array.from({ length: quantity }, () => {
+            const tId = newId();
             const ticketCode = `MQC-TK-${Math.floor(10000000 + Math.random() * 89999999)}`;
             const qrToken = `METROQC|${ticketCode}|USER${currentUser.id}|PENDING|${Math.random()
               .toString(36)
@@ -3667,8 +3888,8 @@ export default function App({ mode } = {}) {
               destinationStationId: Number(destinationId),
               passengerName: currentUser.fullName,
               studentSchool: isHssvOrder ? resolvedSchool : '',
-              studentCode: isHssvOrder ? studentCodeInput.trim().toUpperCase() : '',
-              studentCardImage: isHssvOrder ? studentCardImage : '',
+              studentCode: isHssvOrder ? currentUser.studentCode : '',
+              studentCardImage: isHssvOrder ? currentUser.studentCardImage : '',
               validFrom: null,
               validUntil: null,
               status: 'PENDING_PAYMENT',
@@ -3678,20 +3899,6 @@ export default function App({ mode } = {}) {
 
           setDb((prev) => ({
             ...prev,
-            users: isHssvOrder
-              ? prev.users.map((u) =>
-                  u.id === currentUser.id
-                    ? {
-                        ...u,
-                        ...studentProfilePatch(u, {
-                          schoolName: resolvedSchool,
-                          studentCode: studentCodeInput.trim().toUpperCase(),
-                          studentCardImage
-                        })
-                      }
-                    : u
-                )
-              : prev.users,
             orders: [newOrder, ...prev.orders],
             tickets: [...createdTickets, ...prev.tickets]
           }));
@@ -3701,6 +3908,52 @@ export default function App({ mode } = {}) {
         }
       });
     };
+
+    // Khách thường muốn mua vé HSSV: gửi thẻ để nhân viên duyệt trước
+    const handleSubmitStudentCard = () => {
+      const resolvedSchool =
+        schoolSelect === '__OTHER__' ? customSchool.trim() : schoolSelect.trim();
+      if (!resolvedSchool) {
+        showToast('error', 'Vui lòng chọn hoặc nhập Tên trường học của bạn.');
+        return;
+      }
+      if (!studentCodeInput.trim()) {
+        showToast('error', 'Vui lòng nhập Mã số sinh viên / Mã thẻ học sinh.');
+        return;
+      }
+      if (!studentCardImage) {
+        showToast('error', 'Vui lòng tải lên ảnh thẻ Học sinh - Sinh viên để xác thực.');
+        return;
+      }
+      setConfirmModal({
+        title: 'Gửi thẻ HSSV để duyệt',
+        message:
+          'Sau khi gửi, tài khoản sẽ chờ nhân viên duyệt thẻ. Trong thời gian chờ bạn chưa mua được vé. Bạn xác nhận gửi?',
+        confirmText: 'Gửi thẻ',
+        onConfirm: () => {
+          setDb((prev) => ({
+            ...prev,
+            users: prev.users.map((u) =>
+              u.id === currentUser.id
+                ? {
+                    ...u,
+                    ...studentProfilePatch(u, {
+                      schoolName: resolvedSchool,
+                      studentCode: studentCodeInput.trim().toUpperCase(),
+                      studentCardImage
+                    })
+                  }
+                : u
+            )
+          }));
+          showToast('success', 'Đã gửi thẻ HSSV. Nhân viên duyệt xong bạn sẽ mua được vé.');
+        }
+      });
+    };
+
+    const access = getServiceAccess(currentUser);
+    if (currentUser && !access.canBuy) return renderServiceBlocked();
+    const studentLocked = selectedTicketType.requiresStudentId && !access.canBuyStudent;
 
     return (
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
@@ -3755,18 +4008,47 @@ export default function App({ mode } = {}) {
 
               {selectedTicketType.requiresStudentId && (
                 <div className="mt-4 space-y-3">
-                  <StudentStatusNotice user={currentUser} />
-                  <StudentVerificationFields
-                    schoolSelect={schoolSelect}
-                    setSchoolSelect={setSchoolSelect}
-                    customSchool={customSchool}
-                    setCustomSchool={setCustomSchool}
-                    studentCode={studentCodeInput}
-                    setStudentCode={setStudentCodeInput}
-                    cardImage={studentCardImage}
-                    setCardImage={setStudentCardImage}
-                    onToast={showToast}
-                  />
+                  {access.canBuyStudent ? (
+                    <>
+                      <StudentStatusNotice user={currentUser} />
+                      <div className="p-3 rounded-xl border border-emerald-200 bg-white flex items-center gap-3">
+                        {currentUser?.studentCardImage && (
+                          <img src={currentUser.studentCardImage} alt="Thẻ HSSV đã duyệt" className="w-24 h-16 object-contain rounded-lg bg-slate-100" />
+                        )}
+                        <div className="text-xs space-y-0.5 flex-1">
+                          <div className="font-bold text-slate-900">{currentUser?.schoolName}</div>
+                          <div>MSSV: <span className="font-mono font-bold">{currentUser?.studentCode}</span></div>
+                          <button type="button" onClick={() => navigate('profile')} className="text-[#0B4F9F] font-bold hover:underline">
+                            Đổi thẻ (sẽ phải duyệt lại)
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-xs">
+                        Để mua vé HSSV, bạn cần gửi thẻ HSSV cho nhân viên duyệt trước. Trong lúc chờ duyệt, tài khoản tạm chưa mua được vé.
+                      </div>
+                      <StudentVerificationFields
+                        schoolSelect={schoolSelect}
+                        setSchoolSelect={setSchoolSelect}
+                        customSchool={customSchool}
+                        setCustomSchool={setCustomSchool}
+                        studentCode={studentCodeInput}
+                        setStudentCode={setStudentCodeInput}
+                        cardImage={studentCardImage}
+                        setCardImage={setStudentCardImage}
+                        onToast={showToast}
+                      />
+                      <button
+                        type="button"
+                        onClick={handleSubmitStudentCard}
+                        className="w-full py-2.5 rounded-xl bg-[#059669] hover:bg-emerald-700 text-white font-bold text-sm"
+                      >
+                        Gửi thẻ HSSV để nhân viên duyệt
+                      </button>
+                    </>
+                  )}
                 </div>
               )}
             </div>
@@ -3867,19 +4149,19 @@ export default function App({ mode } = {}) {
                     <div className="flex justify-between">
                       <span className="text-emerald-800">Trường học:</span>
                       <strong className="text-emerald-950 text-right max-w-[180px] truncate">
-                        {(schoolSelect === '__OTHER__' ? customSchool : schoolSelect) || 'Chưa chọn'}
+                        {currentUser?.schoolName || 'Chưa gửi'}
                       </strong>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-emerald-800">Mã sinh viên:</span>
                       <strong className="font-mono text-emerald-950">
-                        {studentCodeInput || 'Chưa nhập'}
+                        {currentUser?.studentCode || 'Chưa gửi'}
                       </strong>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-emerald-800">Ảnh thẻ HSSV:</span>
-                      <strong className={studentCardImage ? 'text-[#059669]' : 'text-rose-600'}>
-                        {studentCardImage ? '✓ Đã tải lên' : '✕ Chưa tải lên'}
+                      <span className="text-emerald-800">Thẻ HSSV:</span>
+                      <strong className={access.canBuyStudent ? 'text-[#059669]' : 'text-rose-600'}>
+                        {access.canBuyStudent ? '✓ Đã được duyệt' : '✕ Chưa được duyệt'}
                       </strong>
                     </div>
                   </div>
@@ -3961,9 +4243,10 @@ export default function App({ mode } = {}) {
               <button
                 type="button"
                 onClick={handleCreateOrder}
-                className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#0B4F9F] to-[#059669] hover:opacity-95 text-white font-bold text-sm shadow-lg transition"
+                disabled={studentLocked}
+                className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#0B4F9F] to-[#059669] hover:opacity-95 disabled:from-slate-400 disabled:to-slate-400 disabled:cursor-not-allowed text-white font-bold text-sm shadow-lg transition"
               >
-                Xác nhận đặt vé & Chuyển thanh toán
+                {studentLocked ? 'Cần được duyệt thẻ HSSV để mua vé này' : 'Xác nhận đặt vé & Chuyển thanh toán'}
               </button>
             </div>
           </div>
@@ -3983,6 +4266,11 @@ export default function App({ mode } = {}) {
     const [method, setMethod] = useState('QR_BANKING');
     const [provider, setProvider] = useState('VietQR - Ngân hàng MB Bank');
     const [processing, setProcessing] = useState(false);
+
+    // Tài khoản HSSV chờ duyệt / bị từ chối: không thanh toán được đơn đang chờ
+    if (currentUser && order && order.status === 'PENDING' && !getServiceAccess(currentUser).canBuy) {
+      return renderServiceBlocked();
+    }
 
     if (!order) {
       return (
@@ -4032,7 +4320,7 @@ export default function App({ mode } = {}) {
             ),
             payments: [
               {
-                id: prev.payments.length + 1,
+                id: newId(),
                 transactionCode: txCode,
                 orderId: order.id,
                 paymentMethod: method,
@@ -4053,7 +4341,7 @@ export default function App({ mode } = {}) {
             ...prev,
             payments: [
               {
-                id: prev.payments.length + 1,
+                id: newId(),
                 transactionCode: txCode,
                 orderId: order.id,
                 paymentMethod: method,
@@ -4336,8 +4624,21 @@ export default function App({ mode } = {}) {
       [db.tickets, currentUser]
     );
 
+    // Thẻ HSSV bị từ chối: khóa toàn bộ vé (không hiện QR, không qua cổng, không tự hoàn tiền)
+    const ticketsLocked = Boolean(currentUser) && !getServiceAccess(currentUser).canUseTickets;
+
     return (
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-6">
+        {ticketsLocked && (
+          <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-sm flex items-start gap-3">
+            <Lock className="w-5 h-5 shrink-0 mt-0.5" />
+            <div>
+              <b>Vé của bạn đang bị tạm khóa</b> vì thẻ HSSV không được duyệt
+              {currentUser?.studentRejectReason ? ` (${currentUser.studentRejectReason})` : ''}. Gửi lại thẻ hợp lệ ở trang Tài khoản;
+              khi được duyệt, vé sẽ tự mở lại.
+            </div>
+          </div>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
@@ -4410,12 +4711,12 @@ export default function App({ mode } = {}) {
                       <UniqueQrSvg
                         value={tk.qrToken}
                         size={156}
-                        className={tk.status !== 'ACTIVE' ? 'opacity-30 grayscale' : ''}
+                        className={ticketsLocked ? 'opacity-30 grayscale blur-[3px]' : tk.status !== 'ACTIVE' ? 'opacity-30 grayscale' : ''}
                       />
-                      {tk.status !== 'ACTIVE' && (
+                      {(tk.status !== 'ACTIVE' || ticketsLocked) && (
                         <div className="absolute inset-0 flex items-center justify-center">
                           <span className="bg-slate-900/80 text-white text-xs font-bold px-3 py-1 rounded-lg">
-                            Chưa kích hoạt
+                            {ticketsLocked ? 'Tạm khóa' : 'Chưa kích hoạt'}
                           </span>
                         </div>
                       )}
@@ -4436,7 +4737,7 @@ export default function App({ mode } = {}) {
                               <GraduationCap className="w-3.5 h-3.5" />
                               MSSV: {tk.studentCode}
                             </span>
-                            {tk.studentCardImage && (
+                            {tk.studentCardImage && !ticketsLocked && (
                               <button
                                 type="button"
                                 onClick={() => {
@@ -4468,7 +4769,11 @@ export default function App({ mode } = {}) {
                   </div>
 
                   <div className="p-4 bg-slate-50 border-t border-slate-100">
-                    {tk.status === 'ACTIVE' ? (
+                    {ticketsLocked && (tk.status === 'ACTIVE' || tk.status === 'PENDING_PAYMENT') ? (
+                      <div className="text-center text-xs font-bold text-rose-600 py-1 flex items-center justify-center gap-1.5">
+                        <Lock className="w-3.5 h-3.5" /> Vé tạm khóa – thẻ HSSV chưa được duyệt
+                      </div>
+                    ) : tk.status === 'ACTIVE' ? (
                       <button
                         onClick={() => {
                           setGateChecked(false);
@@ -4495,7 +4800,7 @@ export default function App({ mode } = {}) {
                         Vé đã bị hủy{tk.cancelReason ? ` – ${tk.cancelReason}` : ''}
                       </div>
                     )}
-                    {tk.status === 'ACTIVE' && (() => {
+                    {tk.status === 'ACTIVE' && !ticketsLocked && (() => {
                       const r = getRefundInfo(tk, db, now);
                       return (
                         <div className="mt-2 space-y-1">
@@ -4525,7 +4830,7 @@ export default function App({ mode } = {}) {
           </div>
         )}
 
-        {zoomTicket && (
+        {zoomTicket && !ticketsLocked && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-sm p-4">
             <div className="bg-white rounded-3xl max-w-sm w-full p-6 text-center space-y-4 shadow-2xl">
               <div className="flex justify-between items-center">
@@ -4777,6 +5082,11 @@ export default function App({ mode } = {}) {
       const resolvedSchool =
         schoolSelect === '__OTHER__' ? customSchool.trim() : schoolSelect.trim();
 
+      if (!isStudent && getStudentStatus(currentUser) === 'REJECTED') {
+        showToast('error', 'Thẻ HSSV đã bị từ chối: hãy gửi lại thẻ hợp lệ, không thể bỏ hồ sơ HSSV.');
+        return;
+      }
+
       if (isStudent) {
         if (!resolvedSchool) {
           showToast('error', 'Vui lòng chọn hoặc nhập Tên trường học.');
@@ -4814,14 +5124,14 @@ export default function App({ mode } = {}) {
       showToast(
         'success',
         after === 'PENDING' && before !== 'PENDING'
-          ? 'Đã lưu hồ sơ! Thẻ HSSV đã được gửi, vui lòng chờ nhân viên duyệt.'
+          ? 'Đã gửi thẻ HSSV! Nhân viên duyệt xong bạn mới mua được vé.'
           : 'Đã cập nhật thông tin tài khoản & hồ sơ HSSV!'
       );
     };
 
     const handleChangePassword = (e) => {
       e.preventDefault();
-      if (oldPassword !== currentUser.passwordHash) {
+      if (!checkPassword(currentUser, oldPassword)) {
         showToast('error', 'Mật khẩu hiện tại không chính xác.');
         return;
       }
@@ -4832,7 +5142,7 @@ export default function App({ mode } = {}) {
       setDb((prev) => ({
         ...prev,
         users: prev.users.map((u) =>
-          u.id === currentUser.id ? { ...u, passwordHash: newPassword } : u
+          u.id === currentUser.id ? { ...u, passwordHash: hashPassword(u.email, newPassword) } : u
         )
       }));
       setOldPassword('');
@@ -4917,6 +5227,7 @@ export default function App({ mode } = {}) {
                 <input
                   type="checkbox"
                   checked={isStudent}
+                  disabled={getStudentStatus(currentUser) === 'REJECTED'}
                   onChange={(e) => setIsStudent(e.target.checked)}
                   className="w-4 h-4 accent-[#059669] rounded"
                 />
@@ -5091,7 +5402,7 @@ export default function App({ mode } = {}) {
       },
       {
         q: 'Điều kiện để được mua Vé Tháng Ưu Tiên HSSV giảm 50% là gì?',
-        a: 'Hành khách là học sinh, sinh viên đang theo học tại các trường trên địa bàn Hà Nội, cập nhật Mã thẻ HSSV hợp lệ trong hồ sơ hoặc khi đặt vé.'
+        a: 'Hành khách là học sinh, sinh viên đang theo học tại các trường trên địa bàn Hà Nội, gửi tên trường, MSSV và ảnh thẻ HSSV, được nhân viên duyệt xong là mua được vé.'
       },
       {
         q: 'Tôi để quên hành lý trên tàu hoặc tại nhà ga thì liên hệ ở đâu?',
@@ -5109,7 +5420,7 @@ export default function App({ mode } = {}) {
           setDb((prev) => ({
             ...prev,
             support_requests: [
-              { id: Date.now(), ...ticketForm, createdAt: new Date().toISOString() },
+              { id: newId(), ...ticketForm, createdAt: new Date().toISOString() },
               ...prev.support_requests
             ]
           }));
@@ -5301,7 +5612,14 @@ export default function App({ mode } = {}) {
   };
 
 
-  if (isAdminSite) return <AdminPortal db={db} setDb={setDb} />;
+  if (isAdminSite) {
+    return (
+      <>
+        <AdminPortal db={db} setDb={setDb} cloud={cloud} />
+        <SyncStatusPill cloud={cloud} />
+      </>
+    );
+  }
 
   const navLinks = [
     { id: 'home', label: 'Trang chủ' },
@@ -5492,8 +5810,10 @@ export default function App({ mode } = {}) {
         )}
       </header>
 
+      {renderAccountBanner()}
+
       <main className="flex-1">
-        {pageLoading ? (
+        {pageLoading || (cloudLoading && currentUserId && !currentUser) ? (
           <div className="py-28 flex flex-col items-center justify-center gap-3 text-[#0B4F9F]">
             <RefreshCw className="w-8 h-8 animate-spin" />
             <span className="text-sm font-semibold">Đang tải dữ liệu Metro Quý Công...</span>
@@ -5598,6 +5918,7 @@ export default function App({ mode } = {}) {
       <ConfirmModal modal={confirmModal} onClose={() => setConfirmModal(null)} />
 
       <MetroChatbotWidget db={db} onAddMessage={addChatMessage} />
+      <SyncStatusPill cloud={cloud} />
     </div>
   );
 }
