@@ -1947,7 +1947,7 @@ function AdminPortal({ db, setDb, cloud }) {
               {[
                 ['Doanh thu (đơn đã thanh toán)', fmtMoney(stats.revenue), 'text-emerald-700'],
                 ['Tổng đơn hàng', stats.orders, 'text-slate-900'],
-                ['Chờ thanh toán', stats.pending, 'text-amber-600'],
+                ['Chờ test', stats.pending, 'text-amber-600'],
                 ['Đơn đã hủy', stats.cancelled, 'text-rose-600'],
                 ['Vé đang hiệu lực', stats.activeTickets, 'text-[#0B4F9F]'],
                 ['Khách hàng', stats.customers, 'text-slate-900'],
@@ -4371,7 +4371,7 @@ export default function App({ mode } = {}) {
 
     const handleCancelOrder = () => {
       setConfirmModal({
-        title: 'Hủy giao dịch đặt vé',
+        title: 'Hủy demo',
         message: `Bạn có chắc chắn muốn hủy đơn hàng ${order.orderCode}? Các vé liên quan sẽ bị vô hiệu hóa.`,
         confirmText: 'Xác nhận hủy đơn',
         variant: 'danger',
@@ -4416,7 +4416,7 @@ export default function App({ mode } = {}) {
                   ? 'ĐÃ THANH TOÁN'
                   : order.status === 'CANCELLED'
                   ? 'ĐÃ HỦY'
-                  : 'CHỜ THANH TOÁN'}
+                  : 'CHỜ test'}
               </span>
             </div>
 
@@ -4707,7 +4707,7 @@ export default function App({ mode } = {}) {
                       {tk.status === 'ACTIVE'
                         ? 'SẴN SÀNG SỬ DỤNG'
                         : tk.status === 'PENDING_PAYMENT'
-                        ? 'CHỜ THANH TOÁN'
+                        ? 'demo'
                         : tk.status === 'REFUNDED'
                         ? 'ĐÃ HOÀN TIỀN'
                         : 'ĐÃ HỦY'}
@@ -4940,7 +4940,7 @@ export default function App({ mode } = {}) {
             {[
               { id: 'ALL', label: 'Tất cả' },
               { id: 'PAID', label: 'Thành công' },
-              { id: 'PENDING', label: 'Chờ thanh toán' },
+              { id: 'PENDING', label: 'Chờ ' },
               { id: 'CANCELLED', label: 'Đã hủy' },
               { id: 'REFUNDED', label: 'Đã hoàn tiền' }
             ].map((tab) => (
