@@ -4996,7 +4996,7 @@ export default function App({ mode } = {}) {
                           ? 'Đã hủy'
                           : ord.status === 'REFUNDED'
                           ? 'Đã hoàn tiền'
-                          : 'Chờ thanh toán'}
+                          : 'Chờ test'}
                       </span>
                       <span className="text-xs text-slate-400">{formatDateTime(ord.createdAt)}</span>
                     </div>
